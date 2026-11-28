@@ -34,7 +34,7 @@
 | Next.js 16 `proxy.ts` headers | ✅ Recommended approach for Next.js 16 | Already in the project |
 
 **KDF decision:** Argon2id (via `hash-wasm`) over PBKDF2. PBKDF2 is not deprecated and is
-still OWASP-acceptable at 600k iterations, but Argon2id is the current OWASP primary
+still OWASP-acceptable, but Argon2id is the current OWASP primary
 recommendation for new systems. The cost is one ~11 KB WASM dependency. Everything else
 (AES-GCM encrypt/decrypt, key wrapping) uses native Web Crypto API with zero dependencies.
 
@@ -115,8 +115,8 @@ What this file provides:
 - `generateSalt()` — 16 random bytes, Base64 encoded
 - `generateIV()` — 12 random bytes, Base64 encoded
 
-Argon2id parameters (OWASP minimum): 19 MiB memory, 2 iterations, 1 parallelism.
-Benchmark on your slowest device; target 200–300ms derivation time.
+Argon2id parameters per current OWASP guidance.
+Benchmark on your slowest device.
 
 Encoding convention: all binary ↔ Base64 for safe storage in Supabase TEXT columns.
 
@@ -208,7 +208,7 @@ the credentials are valid, we use that same password to bootstrap the crypto lay
 The password is never stored — it exists only as a function argument, then goes out of scope.
 
 Important: Supabase auth happens FIRST. If the password is wrong, Supabase rejects it
-and we never touch the crypto layer. This prevents oracle attacks on the wrapped DEK.
+and we never touch the crypto layer.
 
 ### Step 4.2 — Update `LoginForm.tsx` error handling ✅
 
@@ -396,8 +396,8 @@ Codebase scanned — zero occurrences found.
 
 ### Argon2id benchmark:
 - [ ] Time the `deriveKEK` call on your slowest device
-- [ ] Target: 200–300ms. Adjust memory/iterations if too fast (<100ms) or too slow (>500ms)
-- [ ] OWASP minimum: 19 MiB memory, 2 iterations, 1 parallelism — increase if device allows
+- [ ] Benchmark on your slowest device.
+- [ ] Meet current OWASP minimum parameters
 
 ---
 
