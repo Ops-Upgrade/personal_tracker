@@ -1,4 +1,4 @@
-import { ROUTES } from "./paths";
+import { API_PATHS, ROUTES } from "./paths";
 
 /**
  * Routes that do NOT require authentication.
@@ -7,9 +7,12 @@ import { ROUTES } from "./paths";
 export const PUBLIC_ROUTES: string[] = [
   ROUTES.LOGIN,
   ROUTES.FORGOT_PASSWORD,
+  ROUTES.SECURITY,
   ROUTES.LOGOUT,
   "/api/auth/recovery-data",
   "/api/auth/reset-password",
+  API_PATHS.AUTH_LOGIN_GUARD,
+  API_PATHS.AUTH_LOGIN_RESULT,
 ];
 
 /**

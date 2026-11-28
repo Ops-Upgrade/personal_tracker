@@ -39,12 +39,12 @@ Stores one row per authenticated user: salt + IV + password-wrapped data encrypt
 | `recovery_iv`          | `TEXT`      | YES    | —         | Base64 IV used when wrapping DEK with recovery KEK |
 | `recovery_wrapped_dek` | `TEXT`      | YES    | —         | Base64 ciphertext of DEK wrapped by recovery KEK |
 | `updated_at`  | `TIMESTAMPTZ` | YES    | `now()`   | Last update time |
-| `vault_pin_hash`        | `TEXT`      | YES    | —         | Argon2id hash of the 4-digit vault PIN |
+| `vault_pin_hash`        | `TEXT`      | YES    | —         | Argon2id hash of the vault PIN |
 | `vault_pin_salt`        | `TEXT`      | YES    | —         | Base64 salt for vault PIN hashing |
 | `vault_pin_set_at`      | `TIMESTAMPTZ` | YES  | —         | When the vault PIN was created |
-| `vault_failed_attempts`  | `INT`       | NO     | 0         | Consecutive wrong PIN attempts within the 10-min sliding window |
+| `vault_failed_attempts`  | `INT`       | NO     | 0         | Cumulative wrong PIN attempt count (decays 1/hr) |
 | `vault_last_failed_at`   | `TIMESTAMPTZ` | YES  | —         | Timestamp of the most recent failed PIN attempt |
-| `vault_locked_out`      | `BOOL`      | NO     | false     | Permanent lockout flag set at attempt 10 (cleared only by PIN reset) |
+| `vault_locked_out`      | `BOOL`      | NO     | false     | Lockout flag (cleared only by PIN reset) |
 
 ### DDL (source of truth)
 

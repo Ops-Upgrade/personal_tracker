@@ -2,6 +2,9 @@ import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
 import type { Media, MediaPlaintext, EpisodeTracking, SeasonTracking } from "@/types/media";
 
+/** AAD feature id — the table name. Bound into every encrypted payload. */
+const FEATURE = "media";
+
 // ── In-memory session cache ──
 // Because tmdb_id lives inside an encrypted blob, Supabase cannot filter by it.
 // We cache the full decrypted list once per session so that detail pages
@@ -35,7 +38,7 @@ export async function listMedia(userId: string): Promise<Media[]> {
     .select("id, user_id, iv, data, created_at")
     .eq("user_id", userId);
 
-  if (error) throw new Error(`Failed to fetch media: ${error.message}`);
+  if (error) throw new Error(`Failed to fetch media.`);
   if (!rows || rows.length === 0) {
     cachedMedia = [];
     cacheUserId = userId;
@@ -44,7 +47,7 @@ export async function listMedia(userId: string): Promise<Media[]> {
 
   const allParsed = await Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data);
+      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
       const raw = JSON.parse(plaintext);
       const parsed: MediaPlaintext = {
         type: raw.type,
@@ -112,13 +115,13 @@ export async function cleanupDuplicateMedia(userId: string): Promise<number> {
     .eq("user_id", userId)
     .order("created_at", { ascending: true });
 
-  if (error) throw new Error(`Failed to fetch media for cleanup: ${error.message}`);
+  if (error) throw new Error(`Failed to fetch media for cleanup.`);
   if (!rows || rows.length <= 1) return 0;
 
   // Decrypt all rows to read tmdb_id + type
   const decrypted = await Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data);
+      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
       const raw = JSON.parse(plaintext);
       return { id: row.id, tmdb_id: raw.tmdb_id as number, type: raw.type as string };
     }),
@@ -155,11 +158,13 @@ export async function createMedia(
   input: MediaPlaintext
 ): Promise<Media> {
   const supabase = createClient();
-  const encrypted = await encryptField(userId, JSON.stringify(input));
+  const id = crypto.randomUUID();
+  const encrypted = await encryptField(userId, JSON.stringify(input), FEATURE, id);
 
   const { data, error } = await supabase
     .from("media")
     .insert({
+      id,
       user_id: userId,
       iv: encrypted.iv,
       data: encrypted.ciphertext,
@@ -167,7 +172,7 @@ export async function createMedia(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to create media: ${error.message}`);
+  if (error) throw new Error(`Failed to create media.`);
 
   const created: Media = { id: data.id, created_at: data.created_at, ...input };
 
@@ -197,13 +202,13 @@ export async function updateMedia(
     .single();
 
   if (fetchErr || !current) {
-    throw new Error(`Failed to fetch media for update: ${fetchErr?.message ?? "not found"}`);
+    throw new Error(`Failed to fetch media for update.`);
   }
 
-  const plaintext = await decryptField(userId, current.iv, current.data);
+  const plaintext = await decryptField(userId, current.iv, current.data, FEATURE, current.id);
   const existing = JSON.parse(plaintext) as MediaPlaintext;
   const merged: MediaPlaintext = { ...existing, ...patch };
-  const encrypted = await encryptField(userId, JSON.stringify(merged));
+  const encrypted = await encryptField(userId, JSON.stringify(merged), FEATURE, current.id);
 
   const { data, error } = await supabase
     .from("media")
@@ -212,7 +217,7 @@ export async function updateMedia(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to update media: ${error.message}`);
+  if (error) throw new Error(`Failed to update media.`);
 
   const updated: Media = { id: data.id, created_at: data.created_at, ...merged };
 
@@ -232,7 +237,7 @@ export async function deleteMedia(id: string): Promise<void> {
   const supabase = createClient();
   const { error } = await supabase.from("media").delete().eq("id", id);
 
-  if (error) throw new Error(`Failed to delete media: ${error.message}`);
+  if (error) throw new Error(`Failed to delete media.`);
 
   // Maintain cache — remove deleted entry
   if (cachedMedia !== null) {

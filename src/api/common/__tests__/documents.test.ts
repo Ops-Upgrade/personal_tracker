@@ -144,7 +144,13 @@ describe("fetchDocuments", () => {
     const docs = await fetchDocuments("u1");
 
     expect(docs).toEqual([expect.objectContaining({ id: "d1", label: "report" })]);
-    expect(decryptFieldMock).toHaveBeenCalledWith("u1", "iv", "ct-d1");
+    expect(decryptFieldMock).toHaveBeenCalledWith(
+      "u1",
+      "iv",
+      "ct-d1",
+      "documents",
+      "d1",
+    );
   });
 
   it("serves the same userId from the warm cache without refetching", async () => {
@@ -168,7 +174,7 @@ describe("fetchDocuments", () => {
   it("throws when Supabase reports an error", async () => {
     state.selectResult = { data: null, error: { message: "boom" } };
     await expect(fetchDocuments("u1")).rejects.toThrow(
-      "Failed to fetch documents: boom",
+      "Failed to fetch documents.",
     );
   });
 });
@@ -234,7 +240,7 @@ describe("deleteDocument", () => {
   it("throws when Supabase reports an error", async () => {
     state.deleteResult = { error: { message: "boom" } };
     await expect(deleteDocument("d1")).rejects.toThrow(
-      "Failed to delete document: boom",
+      "Failed to delete document.",
     );
   });
 });

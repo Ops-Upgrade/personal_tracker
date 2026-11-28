@@ -3,6 +3,9 @@ import { encryptField, decryptField } from "@/lib/crypto";
 import type { MediaCollection, MediaCollectionPlaintext } from "@/types/media";
 import { listMedia, unlinkFromCollection } from "./media";
 
+/** AAD feature id — the table name. Bound into every encrypted payload. */
+const FEATURE = "media_collections";
+
 /**
  * Fetch all collection rows for a user, decrypt each, and return hydrated MediaCollection[].
  */
@@ -15,12 +18,12 @@ export async function listCollections(
     .select("id, user_id, iv, data, created_at")
     .eq("user_id", userId);
 
-  if (error) throw new Error(`Failed to fetch collections: ${error.message}`);
+  if (error) throw new Error("Failed to fetch collections.");
   if (!rows || rows.length === 0) return [];
 
   return Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data);
+      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
       const raw = JSON.parse(plaintext);
       const parsed: MediaCollectionPlaintext = {
         name: raw.name,
@@ -43,11 +46,13 @@ export async function createCollection(
     ...input,
     ordered_media_ids: input.ordered_media_ids ?? [],
   };
-  const encrypted = await encryptField(userId, JSON.stringify(plaintext));
+  const id = crypto.randomUUID();
+  const encrypted = await encryptField(userId, JSON.stringify(plaintext), FEATURE, id);
 
   const { data, error } = await supabase
     .from("media_collections")
     .insert({
+      id,
       user_id: userId,
       iv: encrypted.iv,
       data: encrypted.ciphertext,
@@ -55,7 +60,7 @@ export async function createCollection(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to create collection: ${error.message}`);
+  if (error) throw new Error("Failed to create collection.");
 
   return { id: data.id, created_at: data.created_at, ...plaintext };
 }
@@ -79,14 +84,14 @@ export async function updateCollection(
 
   if (fetchErr || !current) {
     throw new Error(
-      `Failed to fetch collection for update: ${fetchErr?.message ?? "not found"}`
+      `Failed to fetch collection for update.`
     );
   }
 
-  const plaintext = await decryptField(userId, current.iv, current.data);
+  const plaintext = await decryptField(userId, current.iv, current.data, FEATURE, current.id);
   const existing = JSON.parse(plaintext) as MediaCollectionPlaintext;
   const merged: MediaCollectionPlaintext = { ...existing, ...patch };
-  const encrypted = await encryptField(userId, JSON.stringify(merged));
+  const encrypted = await encryptField(userId, JSON.stringify(merged), FEATURE, current.id);
 
   const { data, error } = await supabase
     .from("media_collections")
@@ -95,7 +100,7 @@ export async function updateCollection(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to update collection: ${error.message}`);
+  if (error) throw new Error(`Failed to update collection.`);
 
   return { id: data.id, created_at: data.created_at, ...merged };
 }
@@ -119,5 +124,5 @@ export async function deleteCollection(
     .delete()
     .eq("id", id);
 
-  if (error) throw new Error(`Failed to delete collection: ${error.message}`);
+  if (error) throw new Error(`Failed to delete collection.`);
 }

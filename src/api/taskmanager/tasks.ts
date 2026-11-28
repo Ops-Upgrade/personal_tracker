@@ -2,6 +2,9 @@ import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
 import type { Task, TaskPlaintext } from "@/types/taskmanager";
 
+/** AAD feature id — the table name. Bound into every encrypted payload. */
+const FEATURE = "tasks";
+
 /**
  * Fetch all tasks for a user, decrypt each row, and return hydrated Task[].
  */
@@ -12,12 +15,12 @@ export async function fetchTasks(userId: string): Promise<Task[]> {
     .select("id, user_id, iv, data, created_at")
     .eq("user_id", userId);
 
-  if (error) throw new Error(`Failed to fetch tasks: ${error.message}`);
+  if (error) throw new Error(`Failed to fetch tasks.`);
   if (!rows || rows.length === 0) return [];
 
   return Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data);
+      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
       const parsed: TaskPlaintext = JSON.parse(plaintext);
       return { id: row.id, created_at: row.created_at, ...parsed };
     })
@@ -32,11 +35,13 @@ export async function createTask(
   plaintext: TaskPlaintext
 ): Promise<Task> {
   const supabase = createClient();
-  const encrypted = await encryptField(userId, JSON.stringify(plaintext));
+  const id = crypto.randomUUID();
+  const encrypted = await encryptField(userId, JSON.stringify(plaintext), FEATURE, id);
 
   const { data, error } = await supabase
     .from("tasks")
     .insert({
+      id,
       user_id: userId,
       iv: encrypted.iv,
       data: encrypted.ciphertext,
@@ -44,7 +49,7 @@ export async function createTask(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to create task: ${error.message}`);
+  if (error) throw new Error(`Failed to create task.`);
 
   return { id: data.id, created_at: data.created_at, ...plaintext };
 }
@@ -58,7 +63,12 @@ export async function updateTask(
   plaintext: TaskPlaintext
 ): Promise<Task> {
   const supabase = createClient();
-  const encrypted = await encryptField(userId, JSON.stringify(plaintext));
+  const encrypted = await encryptField(
+    userId,
+    JSON.stringify(plaintext),
+    FEATURE,
+    taskId
+  );
 
   const { data, error } = await supabase
     .from("tasks")
@@ -67,7 +77,7 @@ export async function updateTask(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to update task: ${error.message}`);
+  if (error) throw new Error(`Failed to update task.`);
 
   return { id: data.id, created_at: data.created_at, ...plaintext };
 }
@@ -79,5 +89,5 @@ export async function deleteTask(taskId: string): Promise<void> {
   const supabase = createClient();
   const { error } = await supabase.from("tasks").delete().eq("id", taskId);
 
-  if (error) throw new Error(`Failed to delete task: ${error.message}`);
+  if (error) throw new Error(`Failed to delete task.`);
 }

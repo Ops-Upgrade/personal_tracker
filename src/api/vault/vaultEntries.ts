@@ -8,6 +8,9 @@ import type {
   VaultEntryPlaintextUnion,
 } from "@/types/vault";
 
+/** AAD feature id — the table name. Bound into every encrypted payload. */
+const FEATURE = "vault_entries";
+
 // ── Helpers ──
 
 function parseVaultEntry<T extends VaultEntryPlaintextUnion>(
@@ -32,12 +35,12 @@ export async function fetchVaultEntries(
     .eq("user_id", userId)
     .order("created_at", { ascending: false });
 
-  if (error) throw new Error(`Failed to fetch vault entries: ${error.message}`);
+  if (error) throw new Error(`Failed to fetch vault entries.`);
   if (!rows || rows.length === 0) return [];
 
   return Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data);
+      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
       const raw = JSON.parse(plaintext) as VaultEntryPlaintextUnion;
       return parseVaultEntry(row, raw);
     })
@@ -61,13 +64,13 @@ export async function fetchVaultEntriesBySection(
 
   if (error)
     throw new Error(
-      `Failed to fetch vault entries for ${section}: ${error.message}`
+      `Failed to fetch vault entries for ${section}.`
     );
   if (!rows || rows.length === 0) return [];
 
   return Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data);
+      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
       const raw = JSON.parse(plaintext) as VaultEntryPlaintextUnion;
       return parseVaultEntry(row, raw);
     })
@@ -84,11 +87,13 @@ export async function createVaultEntry<T extends VaultEntryPlaintextUnion>(
   plaintext: T
 ): Promise<T & { id: string; created_at: string }> {
   const supabase = createClient();
-  const encrypted = await encryptField(userId, JSON.stringify(plaintext));
+  const id = crypto.randomUUID();
+  const encrypted = await encryptField(userId, JSON.stringify(plaintext), FEATURE, id);
 
   const { data, error } = await supabase
     .from("vault_entries")
     .insert({
+      id,
       user_id: userId,
       section: plaintext.section,
       iv: encrypted.iv,
@@ -97,7 +102,7 @@ export async function createVaultEntry<T extends VaultEntryPlaintextUnion>(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to create vault entry: ${error.message}`);
+  if (error) throw new Error(`Failed to create vault entry.`);
 
   return parseVaultEntry(data, plaintext);
 }
@@ -113,7 +118,12 @@ export async function updateVaultEntry<T extends VaultEntryPlaintextUnion>(
   plaintext: T
 ): Promise<T & { id: string; created_at: string }> {
   const supabase = createClient();
-  const encrypted = await encryptField(userId, JSON.stringify(plaintext));
+  const encrypted = await encryptField(
+    userId,
+    JSON.stringify(plaintext),
+    FEATURE,
+    entryId
+  );
 
   const { data, error } = await supabase
     .from("vault_entries")
@@ -122,7 +132,7 @@ export async function updateVaultEntry<T extends VaultEntryPlaintextUnion>(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to update vault entry: ${error.message}`);
+  if (error) throw new Error(`Failed to update vault entry.`);
 
   return parseVaultEntry(data, plaintext);
 }
@@ -139,5 +149,5 @@ export async function deleteVaultEntry(entryId: string): Promise<void> {
     .delete()
     .eq("id", entryId);
 
-  if (error) throw new Error(`Failed to delete vault entry: ${error.message}`);
+  if (error) throw new Error(`Failed to delete vault entry.`);
 }

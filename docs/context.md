@@ -220,14 +220,14 @@ src/
 ## Client-Side Encryption (Crypto KMS)
 
 - **Envelope encryption:** each user has a Data Encryption Key (DEK) wrapped by a password-derived Key Encryption Key (KEK).
-- **KEK derivation:** Argon2id (19 MiB, 2 iterations, 1 parallelism) via `hash-wasm`.
+- **KEK derivation:** Argon2id via `hash-wasm`.
 - **DEK storage:** non-extractable CryptoKey persisted in IndexedDB (`personal-tracker-keys` / `dek-store`).
 - **Supabase table:** `public.user_keys` holds salt + IV + wrapped DEK (ciphertext only — server never sees plaintext key).
 - **Login flow:** Supabase auth → `bootstrapCrypto(userId, password)` → DEK available in IndexedDB.
 - **Logout flow:** `clearDEK(userId)` → IndexedDB wiped → `signOut()`.
 - **Session persistence:** `CryptoProvider` in protected layout checks DEK on mount; redirects to `/login` if missing.
 - **Change password:** `rewrapDEK` re-wraps DEK with new KEK, then `updateUser` changes Supabase auth password, with best-effort rollback (`new -> old`) if auth update fails.
-- **Data encryption (Phase 7):** complete and in production code paths. Task and notes writes call `encryptField(userId, plaintext)`, reads call `decryptField(userId, iv, ciphertext)`.
+- **Data encryption (Phase 7):** complete and in production code paths. Task and notes writes call `encryptField(userId, plaintext, feature, rowId)`, reads call `decryptField(userId, iv, data, feature, rowId)`. Field payloads use a versioned format binding feature, userId, and row id as GCM AAD (legacy rows migrate lazily on rewrite).
 
 ---
 
@@ -283,7 +283,7 @@ Applied via `next.config.ts` `headers()` on all routes:
 | 2026-07-12 | Migrated file storage from Supabase Storage to Cloudflare R2. Added `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`, R2 client singleton (`src/lib/r2/`), presigned-URL API routes (`src/app/api/storage/`), rewrote `encryptedFileStorage.ts` to use R2 via API routes. Removed all `supabase.storage` SDK calls. Updated CSP, docs, and UI text. |
 | 2026-07-13 | Medical Records, Global Document Store & Rich Text Editor completed: Extracted Store out of Education into reusable `documents` table + global components. Tiptap Rich Text Editor integrated into Task, Expense, Education, and new Medical domains. Built `/medical` feature route with `MedicalModal` and `MedicalView`. |
 | 2026-07-15 | Media Tracker feature completed: `/media` route, `media` + `media_collections` tables (HLD documented in schema.md), 4 TMDB proxy routes (`/api/tmdb/*`), encrypted CRUD API layer (`src/api/media/`), 12 UI components (MediaView orchestrator, DefaultView with Watching/Unwatched/Watched lanes, CollectionView, DiscoverView with TMDB search, MoviePage, TvSeriesPage with episode matrix, EpisodePage, CollectionDetailPage, MediaCard with inline status/rating, CollectionModal with color picker, CollectionFilterBar, TmdbAttribution), dashboard tile integration (violet), `next.config.ts` TMDB image domain + CSP update, StarRating common component. |
-| 2026-07-24 | Vault feature completed: `/vault` route with PIN-protected access, server-side Argon2id PIN hashing with brute-force protection (10 attempts / 10-min sliding window, permanent DB-persisted lockout), 4 sub-sections (Personal Records, Password Manager, Bank Manager, Document Vault), `vault_entries` encrypted table + RLS, vault storage bucket folder, 2×2 gray-themed dashboard tile replacing Analytics placeholder, 30-second navigation-away grace period. |
+| 2026-07-24 | Vault feature completed: `/vault` route with PIN-protected access, server-side Argon2id PIN hashing with brute-force protection, 4 sub-sections (Personal Records, Password Manager, Bank Manager, Document Vault), `vault_entries` encrypted table + RLS, vault storage bucket folder, 2×2 gray-themed dashboard tile replacing Analytics placeholder, brief navigation-away grace period. |
 | 2026-08-09 | Global Architecture Refactor: Eliminated structural duplication by standardizing list views, store views, main domain shells, media details, and modals into generic composable components (`GenericViewPage`, `GenericStorePage`, `GenericDomainPage`, `GenericMediaPage`, `GenericDomainModal`). Replaced domain-specific modals and duplicate list pages. Added `/all` query-param-driven routes for Task Manager, Education, Expense, and Medical domains. |
 | 2026-08-10 | **App deployed to production** at `personal.ops-upgrade.net` on Vercel. All env vars set, redirect URLs configured in Supabase Auth, user accounts created. |
 | 2026-08-15 | Column Definition Deduplication (per `plans/note-column-deduplication.md`): Added shared column factories in `common/columns.tsx` (`colPriority`, `colFiles`, `colRichtext`, `colDate`); domain configs export atomic columns composed from them; all widgets/pages assemble per-view arrays from atoms. Date formatting consolidated into `lib/format.ts` `formatShortDate` (timezone-safe); local copies deleted everywhere. |
@@ -302,7 +302,7 @@ Applied via `next.config.ts` `headers()` on all routes:
 ## What's Not Built Yet
 
 - Cross-subdomain deployment (config-only change when ready)
-- Argon2id `deriveKEK` timing benchmark on slowest device not formally recorded (Phase 10 item — login feels responsive in production, parameters meet OWASP 2024+ minimums)
+- Argon2id `deriveKEK` timing benchmark on slowest device not formally recorded (Phase 10 item — login feels responsive in production)
 
 ---
 
