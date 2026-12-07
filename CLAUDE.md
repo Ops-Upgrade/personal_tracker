@@ -8,7 +8,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Build:** `npm run build` (also `--webpack` — Next 16 Turbopack dev mode does not emit Tailwind variant rules, so the Webpack fallback is mandatory for both)
 - **Lint:** `npm run lint` (ESLint 9 with `eslint-config-next`)
 - **Tests:** `npm test` (vitest, config `vitest.config.mts`) — Tier 1 pure-function unit tests (hermetic, `vi.mock`ed Supabase/crypto). `npm run test:integration` (config `vitest.integration.config.mts`) — media Tier 2/3 suites against the REAL Supabase project as the dummy test user (credentials in gitignored `.env.test.local`; fails fast if absent; excluded from `npm test`; per-test teardown wipes only the dummy user's rows). See `docs/plans/PLAN-mediamanager.md` Stage 11. Component tests exist for the generic engines: `GenericDomainModal` and `DatePicker` run under jsdom via per-file `// @vitest-environment jsdom` pragmas (no config change), using `@testing-library/react` + `user-event` with plain assertions (no jest-dom). JSX in tests requires the `.tsx` extension (Oxc parses JSX only in `.tsx`); `@vitejs/plugin-react` is NOT required. Still verify complex UI changes by driving the UI (`npm run dev`).
-- **Pre-push gate:** `.githooks/pre-push` (npm audit + compromised-package cross-check + gitleaks on config/env changes). Enable once per clone: `git config core.hooksPath .githooks`. Emergency override: `PREPUSH_SKIP=all git push ...` (restore checks afterwards).
+- **Pre-push gate:** `.githooks/pre-push` (npm audit + compromised-package cross-check + gitleaks on config/env/`supabase/` changes + remote migration check when pushing `supabase/migrations/` to `main`). Enable once per clone: `git config core.hooksPath .githooks`.
+- **Database CLI:** `supabase` is pinned in `devDependencies` (installed by `npm ci`, no global CLI required). Remote dry-runs and pushes are **local-only** (no CI secret holds `SUPABASE_ACCESS_TOKEN`). One-time credential setup per developer: `npx supabase login` (prefer an expiring, project-scoped `sbp_fc...` token — or set `SUPABASE_ACCESS_TOKEN` in gitignored `supabase/.env.local`), `npx supabase link --project-ref <ref>`, and set `SUPABASE_DB_PASSWORD` in `supabase/.env.local`.
 
 ## Essential docs (read first)
 
@@ -89,12 +90,13 @@ Use `getServerDateIST()` from `src/api/serverDate.ts` to get the current IST cal
 
 ### Adding a new feature table
 
-1. Create the table in Supabase with the standard encrypted-blob shape (`id UUID PK`, `user_id UUID FK → auth.users`, `iv TEXT`, `data TEXT`, `created_at TIMESTAMPTZ`).
-2. Add RLS policy: `FOR ALL USING (auth.uid() = user_id)`.
+Treat the Supabase Dashboard SQL/Table editor as **read-only for schema** — all DDL and RLS changes must go through versioned files in `supabase/migrations/`.
+
+1. Create a migration with `npm run db:new <name>` and write the table DDL using the standard encrypted-blob shape (`id UUID PK`, `user_id UUID FK → auth.users`, `iv TEXT`, `data TEXT`, `created_at TIMESTAMPTZ`) with `ENABLE ROW LEVEL SECURITY` and `TO authenticated` RLS (`USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id)`), revoking `anon` table privileges.
+2. Validate locally before touching remote: `npm run db:reset` (recommended, requires local Docker) → `npm run db:dry-run` → `npm run db:push` → `npm run db:status`.
 3. Create `src/api/<feature>/<feature>.ts` with encrypted CRUD functions.
 4. Create `src/api/<feature>/index.ts` barrel export.
-5. Update `docs/schema.md` with DDL and RLS.
-6. Update `docs/context.md` project structure and milestones.
+5. Flag `docs/schema.md` / `docs/context.md` updates for the planner (do not edit them directly).
 
 ### Linking a storage bucket to a feature
 

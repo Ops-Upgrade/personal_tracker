@@ -9,7 +9,12 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:integration": "vitest run --config vitest.integration.config.mts"
+    "test:integration": "vitest run --config vitest.integration.config.mts",
+    "db:new": "node --env-file-if-exists=supabase/.env.local node_modules/supabase/dist/supabase.js migration new",
+    "db:reset": "node --env-file-if-exists=supabase/.env.local node_modules/supabase/dist/supabase.js db reset",
+    "db:dry-run": "node --env-file-if-exists=supabase/.env.local node_modules/supabase/dist/supabase.js db push --dry-run --remote",
+    "db:push": "node --env-file-if-exists=supabase/.env.local node_modules/supabase/dist/supabase.js db push --remote",
+    "db:status": "node --env-file-if-exists=supabase/.env.local node_modules/supabase/dist/supabase.js migration list --remote"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1158.0",
@@ -63,6 +68,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.2.10",
     "jsdom": "^30.0.1",
+    "supabase": "3.4.0",
     "tailwindcss": "^4.3.2",
     "typescript": "^5",
     "vite": "^8.3.5",

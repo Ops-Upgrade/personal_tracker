@@ -7,7 +7,6 @@ import { API_PATHS, ROUTES } from "./paths";
 export const PUBLIC_ROUTES: string[] = [
   ROUTES.LOGIN,
   ROUTES.FORGOT_PASSWORD,
-  ROUTES.SECURITY,
   ROUTES.LOGOUT,
   "/api/auth/recovery-data",
   "/api/auth/reset-password",
