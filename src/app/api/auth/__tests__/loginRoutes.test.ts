@@ -139,7 +139,7 @@ function seedThrottle(failures: number) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("LOGIN_TICKET_SECRET", "test-ticket-secret-0123456789abcdef0123456789abcdef");
+  vi.stubEnv("LOGIN_TICKET_SECRET", `test-ticket-secret-${"a".repeat(32)}`);
   state.ipBlocked = false;
   state.guardFailures.clear();
   state.distinctMembers = [];

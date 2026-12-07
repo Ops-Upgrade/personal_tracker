@@ -15,13 +15,18 @@
  *                          known-benign test placeholders are baselined
  *                          in .gitleaksignore.
  *
+ *   4. db migrations    — when pushing to main and supabase/migrations/
+ *                          changed, blocks if any local migration is not yet
+ *                          applied on remote (feature-branch pushes print a
+ *                          workflow reminder instead).
+ *
  * Hook mode: reads the ref lines git pipes to the hook's stdin and
  * scans the exact commits being pushed with `gitleaks protect
  * --log-opts`. Manual mode (no stdin): scans commits not yet on the
  * remote default, uncommitted tracked changes, and untracked files.
  *
  * Emergency override (use sparingly):
- *   PREPUSH_SKIP=audit,shaihulud,gitleaks   (or "all")
+ *   PREPUSH_SKIP=audit,shaihulud,gitleaks,db   (or "all")
  *
  * No dependencies. Node >= 18.
  */
@@ -63,9 +68,12 @@ const CONFIG_ENV_RE = [
   /(^|\/)supabase-admin/,
   /(^|\/)\.github\/workflows\//,
   /(^|\/)\.githooks\//,
+  /(^|\/)supabase\//,
 ];
 const isConfigEnv = (p) =>
   CONFIG_ENV_RE.some((re) => re.test(p.replaceAll("\\", "/")));
+const isMigrationFile = (p) =>
+  /(^|\/)supabase\/migrations\//.test(p.replaceAll("\\", "/"));
 
 const skipped = new Set(
   (process.env.PREPUSH_SKIP ?? "")
@@ -77,6 +85,7 @@ if (skipped.has("all")) {
   skipped.add("audit");
   skipped.add("shaihulud");
   skipped.add("gitleaks");
+  skipped.add("db");
 }
 if (skipped.size > 0) {
   console.warn(
@@ -506,6 +515,135 @@ function checkGitleaks(refLines, envTouched) {
   );
 }
 
+// ---- check 4: supabase migrations ---------------------------------------
+
+function findUnappliedMigrations(stdout) {
+  const trimmed = stdout.trim();
+  if (!trimmed) return null;
+
+  // Try JSON output first (--output-format json).
+  try {
+    const parsed = JSON.parse(trimmed);
+    const rows = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.migrations)
+        ? parsed.migrations
+        : null;
+    if (rows) {
+      return rows
+        .map((row) => ({
+          local: String(row.local ?? row.Local ?? row.version ?? "").trim(),
+          remote: String(row.remote ?? row.Remote ?? "").trim(),
+        }))
+        .filter((r) => r.local && (!r.remote || r.remote === "-"))
+        .map((r) => r.local);
+    }
+  } catch {
+    // Fall back to pipe-delimited table parsing below.
+  }
+
+  const unapplied = [];
+  let sawTableRow = false;
+  for (const line of trimmed.split(/\r?\n/)) {
+    if (!line.includes("|")) continue;
+    const cols = line.split("|").map((c) => c.trim());
+    if (cols.length < 2) continue;
+    const [local, remote] = cols;
+    if (
+      !local ||
+      /^local$/i.test(local) ||
+      /^-+$/.test(local)
+    ) {
+      continue;
+    }
+    sawTableRow = true;
+    if (!remote || remote === "-") unapplied.push(local);
+  }
+  return sawTableRow ? unapplied : null;
+}
+
+function checkMigrations(refLines, changed) {
+  const migrationsTouched = (changed ?? []).some(isMigrationFile);
+  if (!migrationsTouched) return;
+
+  const pushesMain = refLines.some((line) => {
+    const parts = line.split(" ");
+    return parts[2] === "refs/heads/main";
+  });
+
+  if (!pushesMain) {
+    console.log(
+      "INFO: supabase/migrations/ changed on a non-main push — " +
+        "before pushing/merging to main, run: npm run db:reset (Docker), " +
+        "npm run db:dry-run, npm run db:push, npm run db:status"
+    );
+    return;
+  }
+
+  if (skipped.has("db")) {
+    console.warn("SKIP: supabase migration check");
+    return;
+  }
+
+  const cliEntry = path.join(
+    repoRoot,
+    "node_modules",
+    "supabase",
+    "dist",
+    "supabase.js"
+  );
+  if (!existsSync(cliEntry)) {
+    fail(
+      "supabase CLI not installed in node_modules — run `npm ci` before pushing migrations to main"
+    );
+    return;
+  }
+
+  const envLocal = path.join(repoRoot, "supabase", ".env.local");
+  if (existsSync(envLocal) && typeof process.loadEnvFile === "function") {
+    try {
+      process.loadEnvFile(envLocal);
+    } catch {
+      // Ignore malformed local env file; CLI will report missing credentials.
+    }
+  }
+
+  const r = spawnSync(
+    process.execPath,
+    [cliEntry, "migration", "list", "--remote", "--output-format", "json"],
+    { cwd: repoRoot, encoding: "utf8", windowsHide: true }
+  );
+  if (r.error) {
+    fail(`supabase migration check failed to run: ${r.error.message}`);
+    return;
+  }
+  if (r.status !== 0) {
+    const detail = (r.stderr || r.stdout || "").trim().slice(0, 400);
+    fail(
+      "supabase migration list --remote failed — ensure `npx supabase login`, " +
+        "`npx supabase link`, and `supabase/.env.local` are configured" +
+        (detail ? `\n${detail}` : "")
+    );
+    return;
+  }
+
+  const unapplied = findUnappliedMigrations(r.stdout ?? "");
+  if (unapplied === null) {
+    fail(
+      "could not parse `supabase migration list --remote` output; run `npm run db:status` to verify"
+    );
+    return;
+  }
+  if (unapplied.length > 0) {
+    fail(
+      `unapplied migration(s) on remote (${unapplied.join(", ")}) — ` +
+        "run `npm run db:dry-run`, `npm run db:push`, and `npm run db:status` before pushing to main"
+    );
+    return;
+  }
+  pass("supabase migrations — all local migrations applied on remote");
+}
+
 // ---- main ---------------------------------------------------------------
 
 async function main() {
@@ -536,6 +674,7 @@ async function main() {
   checkAudit();
   await checkShaiHulud();
   checkGitleaks(refLines, envTouched);
+  checkMigrations(refLines, changed);
 
   if (failures > 0) {
     console.error(`\n${failures} check(s) failed — push blocked.`);
