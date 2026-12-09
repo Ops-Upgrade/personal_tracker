@@ -63,6 +63,7 @@ const { supabaseMock, encryptFieldMock, decryptFieldMock, state } = vi.hoisted((
     );
     builder.maybeSingle = vi.fn(async () => ({ data: null, error: null }));
     builder.order = vi.fn(() => builder);
+    builder.range = vi.fn(() => builder);
     // Awaiting any point of a chain resolves to the result for its query kind.
     builder.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
       Promise.resolve().then(() => {

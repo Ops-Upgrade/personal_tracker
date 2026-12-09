@@ -7,13 +7,24 @@ import PageShell from "@/components/common/PageShell";
 import LoadingSpinner from "@/components/common/LoadingSpinner";
 import GenericViewPage from "@/components/common/GenericViewPage";
 import { useEducationActions } from "@/hooks/useEducationActions";
-import { useEducationData } from "@/hooks/useEducationData";
+import { usePagedList } from "@/hooks/usePagedList";
+import { fetchEducationsPage } from "@/api/education";
 import GenericDomainModal from "@/components/common/GenericDomainModal";
 import { EDUCATION_COLUMNS, EDUCATION_FIELDS, EDUCATION_LAYOUT } from "@/components/education/config";
 
 export default function EducationAllPage() {
-  const { userId, nowYear, nowMonth, isLoading, error, refreshData, educations } =
-    useEducationData();
+  const {
+    userId,
+    nowYear,
+    nowMonth,
+    isLoading,
+    error,
+    refreshData,
+    items: educations,
+    hasMore,
+    loadingMore,
+    loadMore,
+  } = usePagedList<Education>({ fetchPage: fetchEducationsPage });
 
   const [modalTarget, setModalTarget] = useState<Education | null>(null);
 
@@ -49,6 +60,9 @@ export default function EducationAllPage() {
             getDateKey={(e) => e.due_date}
             getPriorityKey={(e) => e.priority}
             itemNamePlural="educations"
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            onLoadMore={() => void loadMore()}
             onRowClick={(e) => setModalTarget(e)}
             onBulkDelete={async (ids, clearFn) => {
               for (const id of ids) await handleEducationDelete(id, "cascade");

@@ -1,5 +1,6 @@
 export {
   fetchMedicalRecords,
+  fetchMedicalRecordsPage,
   createMedicalRecord,
   updateMedicalRecord,
   deleteMedicalRecord,

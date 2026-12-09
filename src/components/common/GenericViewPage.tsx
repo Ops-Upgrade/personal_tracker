@@ -3,6 +3,7 @@
 import { useMemo, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import BoxContainer, { SCROLLABLE_CLASSES } from "./BoxContainer";
+import Button from "./Button";
 import type { SortState } from "./SortableHeader";
 import ViewToggle from "./ViewToggle";
 import type { ViewToggleOption } from "./ViewToggle";
@@ -222,6 +223,17 @@ interface GenericViewPageProps<T, C extends string = string> {
   nowYear?: number;
   /** Current 0-indexed month (drives current-month highlight). */
   nowMonth?: number;
+
+  // ── Incremental loading (optional) ──
+  /**
+   * True while more rows exist beyond `data`. When `onLoadMore` is set, the
+   * flat "all" view renders a "Load more" button while this is true.
+   */
+  hasMore?: boolean;
+  /** True while a load-more request is in flight (disables the button). */
+  loadingMore?: boolean;
+  /** Fetches the next page and appends it to `data` (paged fetch + append). */
+  onLoadMore?: () => void;
 }
 
 // ── Helpers ──
@@ -406,6 +418,9 @@ export default function GenericViewPage<T, C extends string = string>({
   onBulkDelete,
   nowYear,
   nowMonth,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }: GenericViewPageProps<T, C>) {
   const router = useRouter();
   const pathname = usePathname();
@@ -654,6 +669,20 @@ export default function GenericViewPage<T, C extends string = string>({
           >
             {/* ── All / Flat List View ── */}
             {currentView === "all" && flatGrid}
+
+            {/* ── Incremental loading (only in the flat list view) ── */}
+            {onLoadMore && currentView === "all" && hasMore && (
+              <div className="flex justify-center pt-3">
+                <Button
+                  variant="secondary"
+                  size="md"
+                  onClick={onLoadMore}
+                  disabled={loadingMore}
+                >
+                  {loadingMore ? "Loading…" : "Load more"}
+                </Button>
+              </div>
+            )}
 
             {/* ── Priority View ── */}
             {currentView === "priority" &&

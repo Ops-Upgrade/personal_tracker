@@ -65,10 +65,10 @@ function mockAuth(userId: string | null) {
   } as never);
 }
 
-function jsonRequest(body: unknown): NextRequest {
+function jsonRequest(body: unknown, headers?: Record<string, string>): NextRequest {
   return new NextRequest("https://app.test/api/storage", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
 }
@@ -127,6 +127,63 @@ describe("shared route preamble", () => {
     mockAuth(null);
     await deletePOST(jsonRequest({ fileName: VALID_FILE }));
     expect(sendMock).not.toHaveBeenCalled();
+  });
+});
+
+// ── D1-6 / D1-12: response caching + cross-origin requests ──
+
+describe("shared hardening", () => {
+  it.each(HANDLERS)(
+    "serves every %s response with Cache-Control: no-store",
+    async (_name, handler) => {
+      const ok = await handler(jsonRequest({ fileName: VALID_FILE }));
+      expect(ok.headers.get("cache-control")).toBe("no-store");
+
+      mockAuth(null);
+      const unauthorized = await handler(jsonRequest({ fileName: VALID_FILE }));
+      expect(unauthorized.headers.get("cache-control")).toBe("no-store");
+    }
+  );
+
+  it.each(HANDLERS)(
+    "rejects a cross-origin %s request with 403 before any work",
+    async (_name, handler) => {
+      const res = await handler(
+        jsonRequest({ fileName: VALID_FILE }, { origin: "https://evil.example" })
+      );
+      expect(res.status).toBe(403);
+      await expect(res.json()).resolves.toEqual({ error: "Forbidden" });
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      // No presigning / deletion happened for the rejected request.
+      expect(sendMock).not.toHaveBeenCalled();
+      expect(getSignedUrl).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(HANDLERS)(
+    "allows a cross-origin %s request without an Origin header (non-browser client)",
+    async (_name, handler) => {
+      // No Origin header — curl/scripts/tests are allowed through.
+      const res = await handler(jsonRequest({ fileName: VALID_FILE }));
+      expect(res.status).toBe(200);
+    }
+  );
+
+  it("allows requests from the local dev origin", async () => {
+    const res = await uploadPOST(
+      jsonRequest({ fileName: VALID_FILE }, { origin: "http://localhost:3000" })
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("allows requests from the production origin", async () => {
+    const res = await uploadPOST(
+      jsonRequest(
+        { fileName: VALID_FILE },
+        { origin: "https://personal.ops-upgrade.net" }
+      )
+    );
+    expect(res.status).toBe(200);
   });
 });
 

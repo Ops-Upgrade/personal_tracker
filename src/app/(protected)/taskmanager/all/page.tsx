@@ -1,18 +1,30 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useTaskData } from "@/hooks/useTaskData";
 import { ROUTES } from "@/routes/paths";
 import type { Task } from "@/types/taskmanager";
 import PageShell from "@/components/common/PageShell";
 import LoadingSpinner from "@/components/common/LoadingSpinner";
 import GenericViewPage from "@/components/common/GenericViewPage";
 import { useTaskActions } from "@/hooks/useTaskActions";
+import { usePagedList } from "@/hooks/usePagedList";
+import { fetchTasksPage } from "@/api/taskmanager";
 import { TASK_COLUMNS, TASK_FIELDS, TASK_LAYOUT } from "@/components/taskmanager/config";
 import GenericDomainModal from "@/components/common/GenericDomainModal";
 
 export default function TaskManagerAllPage() {
-  const { userId, nowYear, nowMonth, isLoading, error, refreshData, tasks } = useTaskData();
+  const {
+    userId,
+    nowYear,
+    nowMonth,
+    isLoading,
+    error,
+    refreshData,
+    items: tasks,
+    hasMore,
+    loadingMore,
+    loadMore,
+  } = usePagedList<Task>({ fetchPage: fetchTasksPage });
 
   const [modalTarget, setModalTarget] = useState<Task | null>(null);
 
@@ -47,6 +59,9 @@ export default function TaskManagerAllPage() {
             getDateKey={(t) => t.due_date}
             getPriorityKey={(t) => t.priority}
             itemNamePlural="tasks"
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            onLoadMore={() => void loadMore()}
             onRowClick={(t) => setModalTarget(t)}
             onBulkDelete={async (ids, clearFn) => {
               for (const id of ids) await handleTaskDelete(id);

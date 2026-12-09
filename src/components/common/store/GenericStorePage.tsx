@@ -47,6 +47,7 @@ import {
 import { getUniqueFileName } from "@/lib/viewHelpers";
 import { useLocalStorage } from "@/lib/useLocalStorage";
 import { getSession } from "@/api/auth";
+import { ROUTES } from "@/routes/paths";
 import {
   updateDocument,
   deleteDocument,
@@ -404,7 +405,7 @@ function GenericDocStore<T extends { id: string }>({
       try {
         const session = await getSession();
         if (!session) {
-          window.location.href = "/auth/login";
+          window.location.href = ROUTES.LOGIN;
           return;
         }
         setUserId(session.user.id);

@@ -7,13 +7,24 @@ import PageShell from "@/components/common/PageShell";
 import LoadingSpinner from "@/components/common/LoadingSpinner";
 import GenericViewPage from "@/components/common/GenericViewPage";
 import { useExpenseActions } from "@/hooks/useExpenseActions";
-import { useExpenseData } from "@/hooks/useExpenseData";
+import { usePagedList } from "@/hooks/usePagedList";
+import { fetchExpensesPage } from "@/api/expense";
 import GenericDomainModal from "@/components/common/GenericDomainModal";
 import { EXPENSE_COLUMNS, EXPENSE_FIELDS } from "@/components/expense/config";
 
 export default function ExpenseAllPage() {
-  const { userId, nowYear, nowMonth, isLoading, error, refreshData, expenses } =
-    useExpenseData();
+  const {
+    userId,
+    nowYear,
+    nowMonth,
+    isLoading,
+    error,
+    refreshData,
+    items: expenses,
+    hasMore,
+    loadingMore,
+    loadMore,
+  } = usePagedList<Expense>({ fetchPage: fetchExpensesPage });
 
   const [modalTarget, setModalTarget] = useState<Expense | null>(null);
 
@@ -48,6 +59,9 @@ export default function ExpenseAllPage() {
             supportedViews={["all"]}
             getDateKey={(exp) => exp.date}
             itemNamePlural="expenses"
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            onLoadMore={() => void loadMore()}
             metrics={[
               {
                 label: "Total spent",

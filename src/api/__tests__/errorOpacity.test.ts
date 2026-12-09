@@ -39,6 +39,7 @@ const { state, browserClientMock, serverClientMock } = vi.hoisted(() => {
       "select",
       "eq",
       "order",
+      "range",
       "ascending",
       "maybeSingle",
       "single",

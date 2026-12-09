@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
 import { createAdminClient } from "@/lib/supabase-admin";
 import {
   emailLimiter,
@@ -79,16 +79,16 @@ export async function POST(request: Request) {
     const body = await request.json();
     email = typeof body.email === "string" ? body.email.trim() : "";
   } catch {
-    return NextResponse.json({ error: GENERIC_ERROR }, { status: 400 });
+    return apiNoStoreJson({ error: GENERIC_ERROR }, { status: 400 });
   }
 
   if (!email) {
-    return NextResponse.json({ error: GENERIC_ERROR }, { status: 400 });
+    return apiNoStoreJson({ error: GENERIC_ERROR }, { status: 400 });
   }
 
   // --- Fail fast for malformed emails (no DB touch) ---
   if (!EMAIL_RE.test(email)) {
-    return NextResponse.json({ error: GENERIC_ERROR }, { status: 400 });
+    return apiNoStoreJson({ error: GENERIC_ERROR }, { status: 400 });
   }
 
   const normalizedEmail = email.toLowerCase();
@@ -100,7 +100,7 @@ export async function POST(request: Request) {
   ]);
 
   if (!ipResult.success || !emailResult.success) {
-    return NextResponse.json(
+    return apiNoStoreJson(
       { error: "Too many requests. Please try again later." },
       { status: 429 }
     );
@@ -118,7 +118,7 @@ export async function POST(request: Request) {
   // If query succeeded and row has recovery data, return real payload.
   if (!keyError && keyRow?.recovery_wrapped_dek) {
     const resetToken = generateResetToken(keyRow.user_id);
-    return NextResponse.json({
+    return apiNoStoreJson({
       recovery_salt: keyRow.recovery_salt,
       recovery_iv: keyRow.recovery_iv,
       recovery_wrapped_dek: keyRow.recovery_wrapped_dek,
@@ -129,5 +129,5 @@ export async function POST(request: Request) {
   // --- Return deterministic dummy data for non-existent users (or users
   //     without recovery keys) to prevent email enumeration. ---
   const dummy = makeDummyRecoveryData(normalizedEmail);
-  return NextResponse.json(dummy);
+  return apiNoStoreJson(dummy);
 }

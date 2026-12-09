@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
+import { assertSameOrigin } from "@/app/api/_helpers/sameOrigin";
 import { createAdminClient } from "@/lib/supabase-admin";
 import {
   consumeResetToken,
@@ -15,12 +16,15 @@ const resetPasswordLimiter = emailLimiter("reset-password");
 const consumedStore = createUpstashConsumedStore();
 
 export async function POST(request: Request) {
+  const originRejection = assertSameOrigin(request);
+  if (originRejection) return originRejection;
+
   // --- Parse body ---
   let body: Record<string, unknown>;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: GENERIC_ERROR }, { status: 400 });
+    return apiNoStoreJson({ error: GENERIC_ERROR }, { status: 400 });
   }
 
   const email = typeof body.email === "string" ? body.email.trim() : "";
@@ -41,7 +45,7 @@ export async function POST(request: Request) {
     !new_iv ||
     !new_wrapped_dek
   ) {
-    return NextResponse.json({ error: GENERIC_ERROR }, { status: 400 });
+    return apiNoStoreJson({ error: GENERIC_ERROR }, { status: 400 });
   }
 
   const normalizedEmail = email.toLowerCase();
@@ -53,7 +57,7 @@ export async function POST(request: Request) {
   ]);
 
   if (!ipResult.success || !emailResult.success) {
-    return NextResponse.json(
+    return apiNoStoreJson(
       { error: "Too many requests. Please try again later." },
       { status: 429 }
     );
@@ -64,15 +68,16 @@ export async function POST(request: Request) {
   //     acting) ---
   const tokenPayload = await consumeResetToken(reset_token, consumedStore);
   if (!tokenPayload) {
-    return NextResponse.json({ error: GENERIC_ERROR }, { status: 400 });
+    return apiNoStoreJson({ error: GENERIC_ERROR }, { status: 400 });
   }
 
   const admin = createAdminClient();
 
-  // --- Indexed lookup on user_keys by email ---
+  // --- Indexed lookup on user_keys by email (widened to include the current
+  //     key material so a failed auth update can be rolled back) ---
   const { data: keyRow, error: lookupError } = await admin
     .from("user_keys")
-    .select("user_id")
+    .select("user_id, salt, iv, wrapped_dek, updated_at")
     .eq("email", normalizedEmail)
     .maybeSingle();
 
@@ -80,12 +85,12 @@ export async function POST(request: Request) {
   // signature was valid (it could be a dummy token from a non-existent
   // email's recovery-data response).
   if (lookupError || !keyRow) {
-    return NextResponse.json({ error: GENERIC_ERROR }, { status: 400 });
+    return apiNoStoreJson({ error: GENERIC_ERROR }, { status: 400 });
   }
 
   // Verify the token's userId matches the actual user_id from user_keys.
   if (tokenPayload.userId !== keyRow.user_id) {
-    return NextResponse.json({ error: GENERIC_ERROR }, { status: 400 });
+    return apiNoStoreJson({ error: GENERIC_ERROR }, { status: 400 });
   }
 
   // --- Update user_keys with new password-wrapped DEK ---
@@ -100,7 +105,7 @@ export async function POST(request: Request) {
     .eq("user_id", keyRow.user_id);
 
   if (keyError) {
-    return NextResponse.json({ error: GENERIC_ERROR }, { status: 400 });
+    return apiNoStoreJson({ error: GENERIC_ERROR }, { status: 400 });
   }
 
   // --- Update Supabase auth password ---
@@ -110,8 +115,20 @@ export async function POST(request: Request) {
   );
 
   if (authError) {
-    return NextResponse.json({ error: GENERIC_ERROR }, { status: 400 });
+    // ROLLBACK: restore the previous password-wrapped DEK. Without this the
+    // account is left with keys wrapped for the NEW password while auth still
+    // accepts the OLD one — login succeeds but decryption fails.
+    await admin
+      .from("user_keys")
+      .update({
+        salt: keyRow.salt,
+        iv: keyRow.iv,
+        wrapped_dek: keyRow.wrapped_dek,
+        updated_at: keyRow.updated_at,
+      })
+      .eq("user_id", keyRow.user_id);
+    return apiNoStoreJson({ error: GENERIC_ERROR }, { status: 400 });
   }
 
-  return NextResponse.json({ success: true });
+  return apiNoStoreJson({ success: true });
 }

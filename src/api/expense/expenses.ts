@@ -1,26 +1,25 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
+import { fetchAllPaged, fetchPaged } from "@/api/common/fetchAllPaged";
 import type { Expense, ExpensePlaintext } from "@/types/expense";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
 const FEATURE = "expenses";
 
-/**
- * Fetch all expenses for a user, decrypt each row, and return hydrated Expense[].
- */
-export async function fetchExpenses(userId: string): Promise<Expense[]> {
-  const supabase = createClient();
-  const { data: rows, error } = await supabase
-    .from("expenses")
-    .select("id, user_id, iv, data, created_at")
-    .eq("user_id", userId);
+const SELECT_COLUMNS = "id, user_id, iv, data, created_at";
 
-  if (error) throw new Error("Failed to fetch expenses.");
-  if (!rows || rows.length === 0) return [];
+interface ExpenseRow {
+  id: string;
+  user_id: string;
+  iv: string;
+  data: string;
+  created_at: string;
+}
 
+async function hydrateExpenses(rows: ExpenseRow[]): Promise<Expense[]> {
   return Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
+      const plaintext = await decryptField(row.user_id, row.iv, row.data, FEATURE, row.id);
       const raw = JSON.parse(plaintext);
       const parsed: ExpensePlaintext = {
         document_ids: [],
@@ -29,6 +28,45 @@ export async function fetchExpenses(userId: string): Promise<Expense[]> {
       return { id: row.id, created_at: row.created_at, ...parsed };
     })
   );
+}
+
+/**
+ * Fetch all expenses for a user, decrypt each row, and return hydrated Expense[].
+ * Pages through the table so no single request hits the 1,000-row cap.
+ */
+export async function fetchExpenses(userId: string): Promise<Expense[]> {
+  const supabase = createClient();
+  let rows: ExpenseRow[];
+  try {
+    rows = await fetchAllPaged<ExpenseRow>(supabase, "expenses", userId, SELECT_COLUMNS);
+  } catch {
+    throw new Error("Failed to fetch expenses.");
+  }
+  if (rows.length === 0) return [];
+
+  return hydrateExpenses(rows);
+}
+
+/**
+ * Fetch one page of expenses (for incremental "Load more" list views).
+ * `from` is the 0-based offset of the first row; returns whether more rows
+ * remain after this page.
+ */
+export async function fetchExpensesPage(
+  userId: string,
+  from: number,
+  pageSize: number
+): Promise<{ rows: Expense[]; hasMore: boolean }> {
+  const supabase = createClient();
+  try {
+    const page = await fetchPaged<ExpenseRow>(supabase, "expenses", userId, SELECT_COLUMNS, {
+      from,
+      pageSize,
+    });
+    return { rows: await hydrateExpenses(page.rows), hasMore: page.hasMore };
+  } catch {
+    throw new Error("Failed to fetch expenses.");
+  }
 }
 
 /**

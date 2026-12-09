@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
 import { getAuthenticatedUserId } from "@/app/api/storage/_helpers/auth";
 import { TMDB_HEADERS } from "../_helpers/headers";
 import { fetchTmdb } from "@/lib/tmdb/fetchTmdb";
@@ -9,12 +9,12 @@ export async function POST(request: Request) {
   try {
     const userId = await getAuthenticatedUserId();
     if (!userId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return apiNoStoreJson({ error: "Unauthorized" }, { status: 401 });
     }
 
     const apiKey = process.env.TMDB_API_KEY;
     if (!apiKey) {
-      return NextResponse.json(
+      return apiNoStoreJson(
         { error: "TMDB API key not configured" },
         { status: 500 }
       );
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     };
 
     if (!query || query.trim().length === 0) {
-      return NextResponse.json([], { status: 200 });
+      return apiNoStoreJson([], { status: 200 });
     }
 
     // Map 'multi' to TMDB's /search/multi, others to /search/{type}
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
 
     if (searchResult.kind !== "ok") {
       console.error("TMDB search error:", searchResult.error);
-      return NextResponse.json(
+      return apiNoStoreJson(
         {
           error: searchResult.error,
           transient: searchResult.kind === "transient",
@@ -139,10 +139,10 @@ export async function POST(request: Request) {
           | undefined,
     }));
 
-    return NextResponse.json(results);
+    return apiNoStoreJson(results);
   } catch (err) {
     console.error("TMDB search proxy error:", err);
-    return NextResponse.json(
+    return apiNoStoreJson(
       { error: "Internal server error", transient: false },
       { status: 500 },
     );

@@ -16,6 +16,8 @@ function buildCsp(nonce: string) {
       "style-src 'self' 'unsafe-inline'",
       "connect-src 'self' https://*.supabase.co https://*.r2.cloudflarestorage.com",
       "img-src 'self' blob: data: https://*.supabase.co https://image.tmdb.org",
+      "object-src 'none'",
+      "base-uri 'self'",
       "frame-ancestors 'none'",
       "frame-src blob:",
     ].join("; ");
@@ -29,6 +31,8 @@ function buildCsp(nonce: string) {
       "style-src 'self' 'unsafe-inline'",
       "connect-src 'self' https://*.supabase.co https://*.r2.cloudflarestorage.com https://vercel.live wss://ws-us3.pusher.com",
       "img-src 'self' blob: data: https://*.supabase.co https://image.tmdb.org",
+      "object-src 'none'",
+      "base-uri 'self'",
       "frame-ancestors 'none'",
       "frame-src blob: https://vercel.live",
     ].join("; ");
@@ -44,6 +48,29 @@ function buildCsp(nonce: string) {
     "frame-ancestors 'none'",
     "frame-src blob: https://vercel.live",
   ].join("; ");
+}
+
+/**
+ * Carry the post-refresh session response onto a redirect response.
+ *
+ * getSessionForRequest() may rotate the refresh token (or delete stale
+ * sb-* cookies on refresh errors) on the session response it returns. A
+ * fresh NextResponse.redirect() drops all of that — the browser would
+ * never receive the new token and a logged-in user would be signed out on
+ * the next request. Copy the session cookies onto the redirect, plus the
+ * cache headers Supabase sets on the session response.
+ */
+function copySessionResponseHeaders(
+  from: NextResponse,
+  to: NextResponse
+): void {
+  for (const cookie of from.cookies.getAll()) {
+    to.cookies.set(cookie);
+  }
+  for (const header of ["cache-control", "expires", "pragma"] as const) {
+    const value = from.headers.get(header);
+    if (value) to.headers.set(header, value);
+  }
 }
 
 /**
@@ -84,6 +111,7 @@ export async function proxy(request: NextRequest) {
     loginUrl.pathname = AUTH_ROUTE;
     const redirectResponse = NextResponse.redirect(loginUrl);
     redirectResponse.headers.set("Content-Security-Policy", cspDirectives);
+    copySessionResponseHeaders(response, redirectResponse);
     return redirectResponse;
   }
 
@@ -93,6 +121,7 @@ export async function proxy(request: NextRequest) {
     dashboardUrl.pathname = DEFAULT_AUTHENTICATED_ROUTE;
     const redirectResponse = NextResponse.redirect(dashboardUrl);
     redirectResponse.headers.set("Content-Security-Policy", cspDirectives);
+    copySessionResponseHeaders(response, redirectResponse);
     return redirectResponse;
   }
 
