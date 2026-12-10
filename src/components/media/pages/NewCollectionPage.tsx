@@ -22,8 +22,17 @@ import ViewToggle from "@/components/common/ViewToggle";
 import Toast from "@/components/common/Toast";
 import type { ToastType } from "@/components/common/Toast";
 import TmdbAttribution from "@/components/media/TmdbAttribution";
+import { mapWithConcurrency } from "@/lib/async";
 
 const DEFAULT_COLOR = "#8B5CF6";
+
+/**
+ * Write fan-out for the staged titles on save (D2-2): every staged item
+ * resolves to a distinct media row (duplicates are rejected on add), so the
+ * per-item create/update calls drain behind this bounded pool instead of a
+ * serial N+1 chain — the same pattern as useNewSeasonChecks.
+ */
+const MAX_CONCURRENT_WRITES = 6;
 
 /** Cache key for the AddMediaModal on this page — the collection doesn't exist yet. */
 const NEW_COLLECTION_CACHE_KEY = "new-collection";
@@ -219,10 +228,12 @@ export default function NewCollectionPage() {
         ordered_media_ids: [],
       });
 
-      // 2. Resolve each local item to a real media UUID
+      // 2. Resolve each local item to a real media UUID. mapWithConcurrency
+      //    preserves order, so tempToReal can be built from the aligned
+      //    results below.
       const tempToReal = new Map<string, string>();
-      for (const item of localItems) {
-        if (!item.tmdb_id) continue;
+      const resolved = await mapWithConcurrency(localItems, MAX_CONCURRENT_WRITES, async (item) => {
+        if (!item.tmdb_id) return { tempId: item.id, realId: item.id };
 
         const existing = findDuplicate(item.tmdb_id, item.type, trackedMedia);
 
@@ -236,22 +247,24 @@ export default function NewCollectionPage() {
               collection_ids: [...existingIds, created.id],
             });
           }
-          tempToReal.set(item.id, existing.id);
-        } else {
-          // Create a brand-new media record and capture its UUID
-          const newMedia = await createMedia(userId, {
-            tmdb_id: item.tmdb_id,
-            type: item.type,
-            title: item.title,
-            poster_path: item.poster_path,
-            release_date: item.release_date,
-            status: "unwatched",
-            collection_ids: [created.id],
-            runtime: item.runtime,
-          });
-          tempToReal.set(item.id, newMedia.id);
+          return { tempId: item.id, realId: existing.id };
         }
-      }
+
+        // Create a brand-new media record and capture its UUID
+        const newMedia = await createMedia(userId, {
+          tmdb_id: item.tmdb_id,
+          type: item.type,
+          title: item.title,
+          poster_path: item.poster_path,
+          release_date: item.release_date,
+          status: "unwatched",
+          collection_ids: [created.id],
+          runtime: item.runtime,
+        });
+        return { tempId: item.id, realId: newMedia.id };
+      });
+
+      for (const { tempId, realId } of resolved) tempToReal.set(tempId, realId);
 
       // 3. Replace temp IDs with real UUIDs in ordered_media_ids
       const resolvedIds = displayOrder.map((id) => tempToReal.get(id) ?? id);

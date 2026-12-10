@@ -1,6 +1,8 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
 import { fetchAllPaged, fetchPaged } from "@/api/common/fetchAllPaged";
+import { putSearchDocs, deleteSearchDocs } from "@/lib/search/searchIndex";
+import { medicalRecordHaystack } from "@/lib/search/haystacks";
 import type { MedicalRecord, MedicalPlaintext } from "@/types/medical";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
@@ -70,6 +72,32 @@ export async function fetchMedicalRecordsPage(
 }
 
 /**
+ * Fetch records by id (index-search results, D2-3). `.in()` is bounded by
+ * PostgREST's URL length, so callers cap the id list — the search index
+ * caps results at MAX_SEARCH_RESULTS for exactly this reason.
+ */
+export async function fetchMedicalRecordsByIds(
+  userId: string,
+  ids: string[],
+): Promise<MedicalRecord[]> {
+  if (ids.length === 0) return [];
+  const supabase = createClient();
+  let rows: MedicalRow[];
+  try {
+    const { data, error } = await supabase
+      .from("medical_records")
+      .select(SELECT_COLUMNS)
+      .eq("user_id", userId)
+      .in("id", ids);
+    if (error) throw error;
+    rows = (data ?? []) as MedicalRow[];
+  } catch {
+    throw new Error(`Failed to fetch medical records.`);
+  }
+  return hydrateRecords(rows);
+}
+
+/**
  * Create a new medical record. Encrypts the plaintext blob before inserting.
  */
 export async function createMedicalRecord(
@@ -93,7 +121,13 @@ export async function createMedicalRecord(
 
   if (error) throw new Error(`Failed to create medical record.`);
 
-  return { id: data.id, created_at: data.created_at, ...plaintext };
+  const record: MedicalRecord = { id: data.id, created_at: data.created_at, ...plaintext };
+  // Keep the local search index in sync (D2-3) — fire-and-forget; the
+  // watermark probe is the safety net that rebuilds on any missed write.
+  void putSearchDocs("records", [
+    { id: record.id, userId, haystack: medicalRecordHaystack(record) },
+  ]).catch(() => {});
+  return record;
 }
 
 /**
@@ -121,7 +155,13 @@ export async function updateMedicalRecord(
 
   if (error) throw new Error(`Failed to update medical record.`);
 
-  return { id: data.id, created_at: data.created_at, ...plaintext };
+  const record: MedicalRecord = { id: data.id, created_at: data.created_at, ...plaintext };
+  // Keep the local search index in sync (D2-3) — fire-and-forget; the
+  // watermark probe is the safety net that rebuilds on any missed write.
+  void putSearchDocs("records", [
+    { id: record.id, userId, haystack: medicalRecordHaystack(record) },
+  ]).catch(() => {});
+  return record;
 }
 
 /**
@@ -132,4 +172,7 @@ export async function deleteMedicalRecord(recordId: string): Promise<void> {
   const { error } = await supabase.from("medical_records").delete().eq("id", recordId);
 
   if (error) throw new Error(`Failed to delete medical record.`);
+
+  // Keep the local search index in sync (D2-3) — fire-and-forget.
+  void deleteSearchDocs("records", [recordId]).catch(() => {});
 }

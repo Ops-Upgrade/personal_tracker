@@ -32,6 +32,15 @@ import StickyActionBar from "@/components/media/shared/StickyActionBar";
 import SortableMediaGrid from "@/components/media/shared/SortableMediaGrid";
 import ViewToggle from "@/components/common/ViewToggle";
 import { useNewSeasonChecks } from "@/hooks/useNewSeasonChecks";
+import { mapWithConcurrency } from "@/lib/async";
+
+/**
+ * Write fan-out for the staged collection changes (D2-2): each pending
+ * title touches a distinct row, so the per-row create/update calls are
+ * drained behind this semaphore instead of a serial N+1 chain — the same
+ * pattern as useNewSeasonChecks.
+ */
+const MAX_CONCURRENT_WRITES = 6;
 
 interface CollectionDetailPageProps {
   collectionId: string;
@@ -283,7 +292,9 @@ export default function CollectionDetailPage({
     }
     setSaving(true);
     try {
-      for (const removeId of pendingRemoves) {
+      // Staged removals: unlink each title from this collection. Each write
+      // touches a distinct row, so they fan out behind a bounded pool.
+      await mapWithConcurrency([...pendingRemoves], MAX_CONCURRENT_WRITES, async (removeId) => {
         const mediaRecord = allMedia.find((m) => m.id === removeId);
         if (mediaRecord) {
           const allColIds = mediaRecord.collection_id
@@ -292,25 +303,31 @@ export default function CollectionDetailPage({
           const updatedIds = allColIds.filter((cid) => cid !== collectionId);
           await updateMedia(userId, removeId, { collection_ids: updatedIds });
         }
-      }
+      });
 
-      const newMediaIds: string[] = [];
-      for (const pendingItem of pendingAdds) {
-        const isTemp = pendingItem.id.startsWith("pending-");
+      // Staged additions: create brand-new titles / link existing ones.
+      // mapWithConcurrency preserves order, so newMediaIds stays aligned
+      // with pendingAdds for the temp→real id resolution below.
+      const newMediaIds = await mapWithConcurrency(
+        pendingAdds,
+        MAX_CONCURRENT_WRITES,
+        async (pendingItem) => {
+          const isTemp = pendingItem.id.startsWith("pending-");
 
-        if (isTemp) {
-          const created = await createMedia(userId, {
-            tmdb_id: pendingItem.tmdb_id,
-            type: pendingItem.type,
-            title: pendingItem.title,
-            poster_path: pendingItem.poster_path,
-            release_date: pendingItem.release_date,
-            status: pendingItem.status,
-            collection_ids: [collectionId],
-            runtime: pendingItem.runtime,
-          });
-          newMediaIds.push(created.id);
-        } else {
+          if (isTemp) {
+            const created = await createMedia(userId, {
+              tmdb_id: pendingItem.tmdb_id,
+              type: pendingItem.type,
+              title: pendingItem.title,
+              poster_path: pendingItem.poster_path,
+              release_date: pendingItem.release_date,
+              status: pendingItem.status,
+              collection_ids: [collectionId],
+              runtime: pendingItem.runtime,
+            });
+            return created.id;
+          }
+
           const existingIds = pendingItem.collection_id
             ? [...(pendingItem.collection_ids ?? []), pendingItem.collection_id]
             : (pendingItem.collection_ids ?? []);
@@ -319,9 +336,9 @@ export default function CollectionDetailPage({
               collection_ids: [...existingIds, collectionId],
             });
           }
-          newMediaIds.push(pendingItem.id);
-        }
-      }
+          return pendingItem.id;
+        },
+      );
 
       const tempToReal = new Map<string, string>();
       let tempIdx = 0;

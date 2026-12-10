@@ -22,6 +22,11 @@ import { useSelection } from "@/hooks/useSelection";
 import { useTableSort, type SortConfig } from "@/hooks/useTableSort";
 import { useLocalStorage } from "@/lib/useLocalStorage";
 import { stripHtml } from "@/lib/viewHelpers";
+import { useIndexedSearch } from "@/hooks/useIndexedSearch";
+import type { SearchStoreName } from "@/lib/search/searchIndex";
+
+/** Stable no-op haystack builder for pages without search (keeps hook deps stable). */
+const NOOP_HAYSTACK = () => "";
 
 // ── Types ──
 
@@ -167,7 +172,26 @@ export interface Metric<T> {
   format?: "currency-INR";
 }
 
-interface GenericViewPageProps<T, C extends string = string> {
+/** Index-backed search wiring (D2-3) — optional, enables the search box. */
+export interface ViewPageSearch<T> {
+  /** Which search store (feature table) to query. */
+  table: SearchStoreName;
+  /** Builds the searchable haystack for one row (see lib/search/haystacks). */
+  getHaystack: (item: T) => string;
+  /**
+   * Paged mode: hydrate search-result ids into full rows. When provided
+   * (together with `fetchAll`), search runs against the persistent index
+   * instead of the in-memory `data`, so it reaches rows beyond the loaded
+   * pages. Omit both for eager pages — their `data` IS the full set.
+   */
+  fetchByIds?: (ids: string[]) => Promise<T[]>;
+  /** Paged mode: full refresh source used when the index watermark is stale. */
+  fetchAll?: () => Promise<T[]>;
+  /** Search input placeholder. */
+  placeholder?: string;
+}
+
+interface GenericViewPageProps<T extends { id: string; created_at: string }, C extends string = string> {
   // ── Data ──
   /** Raw, unfiltered data — the page derives year/month/priority filtering internally. */
   data: T[];
@@ -234,6 +258,12 @@ interface GenericViewPageProps<T, C extends string = string> {
   loadingMore?: boolean;
   /** Fetches the next page and appends it to `data` (paged fetch + append). */
   onLoadMore?: () => void;
+
+  // ── Index-backed search (optional, D2-3) ──
+  /** Current user id — required for the search index; pages already hold it. */
+  userId?: string | null;
+  /** When provided, a search box queries the local IndexedDB search index. */
+  search?: ViewPageSearch<T>;
 }
 
 // ── Helpers ──
@@ -400,7 +430,10 @@ function groupCompletedByMonths<T>(
 
 // ── Component ──
 
-export default function GenericViewPage<T, C extends string = string>({
+export default function GenericViewPage<
+  T extends { id: string; created_at: string },
+  C extends string = string,
+>({
   data,
   columns,
   getItemKey,
@@ -421,12 +454,35 @@ export default function GenericViewPage<T, C extends string = string>({
   hasMore = false,
   loadingMore = false,
   onLoadMore,
+  userId,
+  search: searchConfig,
 }: GenericViewPageProps<T, C>) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
   const currentYear = nowYear ?? new Date().getFullYear();
+
+  // ── Index-backed search (D2-3, optional) ──
+  // Eager pages pass their full in-memory set as `items`; paged pages pass
+  // fetchAll/fetchByIds instead so search reaches rows beyond loaded pages.
+  // While a search is active the page renders the ranked results as a flat
+  // list — year/month filters and view toggles step aside until cleared.
+  const {
+    query: searchQuery,
+    setQuery: setSearchQuery,
+    results: searchResults,
+    isSearching,
+    isIndexing: isSearchIndexing,
+  } = useIndexedSearch<T>({
+    table: searchConfig?.table ?? "tasks",
+    userId: searchConfig ? (userId ?? null) : null,
+    getHaystack: searchConfig?.getHaystack ?? NOOP_HAYSTACK,
+    items: searchConfig && !searchConfig.fetchAll ? data : undefined,
+    fetchByIds: searchConfig?.fetchByIds,
+    fetchAll: searchConfig?.fetchAll,
+  });
+  const searchActive = !!searchConfig && isSearching;
 
   // ── Year / month filters — derived from URL query params (single source
   //    of truth). The dropdowns write to the URL and the URL drives the
@@ -547,7 +603,11 @@ export default function GenericViewPage<T, C extends string = string>({
 
   // ── Inherent bulk selection (checkboxes on every view) ──
 
-  const visibleItems = currentView === "all" ? itemsForMonth : sorted;
+  const visibleItems = searchActive
+    ? searchResults
+    : currentView === "all"
+      ? itemsForMonth
+      : sorted;
   const { selectedIds, handleToggleSelection, handleSelectAll, handleClearSelection } =
     useSelection(visibleItems, getItemKey);
 
@@ -627,7 +687,7 @@ export default function GenericViewPage<T, C extends string = string>({
           wrap neatly beneath the left-aligned ViewToggle. */}
       <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
-          {viewOptions.length > 1 && (
+          {viewOptions.length > 1 && !searchActive && (
             <ViewToggle
               value={currentView}
               onChange={(view) => setStoredView(view)}
@@ -636,17 +696,24 @@ export default function GenericViewPage<T, C extends string = string>({
               hideContainerOnMobile={false}
             />
           )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {currentView === "all" && (
-            <MonthDropdown selectedMonth={selectedMonth} onChange={handleMonthChange} />
+          {searchActive && (
+            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              Search results
+            </span>
           )}
-          <YearDropdown
-            years={availableYears}
-            selectedYear={selectedYear}
-            onChange={handleYearChange}
-          />
         </div>
+        {!searchActive && (
+          <div className="flex flex-wrap items-center gap-2">
+            {currentView === "all" && (
+              <MonthDropdown selectedMonth={selectedMonth} onChange={handleMonthChange} />
+            )}
+            <YearDropdown
+              years={availableYears}
+              selectedYear={selectedYear}
+              onChange={handleYearChange}
+            />
+          </div>
+        )}
       </header>
 
       {metricBlocks && <div className="mb-3 flex flex-wrap gap-3">{metricBlocks}</div>}
@@ -663,15 +730,43 @@ export default function GenericViewPage<T, C extends string = string>({
         isFilteredEmpty={false}
         emptyMessage={emptyMessage}
         itemCount={visibleItems.length}
+        searchQuery={searchConfig ? searchQuery : undefined}
+        onSearchChange={searchConfig ? setSearchQuery : undefined}
+        searchPlaceholder={
+          searchConfig?.placeholder ?? `Search ${itemNamePlural}…`
+        }
         renderContent={() => (
           <div
             className={`${SCROLLABLE_CLASSES} space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800`}
           >
+            {/* ── Search results (index-backed, D2-3) ──
+                While a query is active the ranked matches replace the normal
+                views; clearing the query restores them. */}
+            {searchActive && (
+              <>
+                <GenericDataGrid
+                  items={searchResults}
+                  columns={columns}
+                  getItemKey={getItemKey}
+                  emptyMessage={`No ${itemNamePlural} match your search.`}
+                  onRowClick={onRowClick}
+                  rowClassName={rowClassName}
+                  rowAction={rowAction}
+                  selection={selection}
+                />
+                {isSearchIndexing && (
+                  <p className="text-center text-xs text-zinc-500 dark:text-zinc-400">
+                    Refreshing search index…
+                  </p>
+                )}
+              </>
+            )}
+
             {/* ── All / Flat List View ── */}
-            {currentView === "all" && flatGrid}
+            {!searchActive && currentView === "all" && flatGrid}
 
             {/* ── Incremental loading (only in the flat list view) ── */}
-            {onLoadMore && currentView === "all" && hasMore && (
+            {!searchActive && onLoadMore && currentView === "all" && hasMore && (
               <div className="flex justify-center pt-3">
                 <Button
                   variant="secondary"
@@ -685,7 +780,7 @@ export default function GenericViewPage<T, C extends string = string>({
             )}
 
             {/* ── Priority View ── */}
-            {currentView === "priority" &&
+            {!searchActive && currentView === "priority" &&
               (priorityGroups.length > 0 ? (
                 <GenericPriorityList
                   priorities={PRIORITIES}
@@ -717,7 +812,7 @@ export default function GenericViewPage<T, C extends string = string>({
               ))}
 
             {/* ── Months View ── */}
-            {currentView === "months" &&
+            {!searchActive && currentView === "months" &&
               (monthGroups.length > 0 && sorted.length > 0 ? (
                 <GenericMonthsList
                   monthGroups={monthGroups}

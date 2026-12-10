@@ -1220,6 +1220,8 @@ function GenericRecordStore<T extends { id: string }>({
   const filtered = useMemo(() => {
     if (!searchQuery) return items;
     const q = searchQuery.toLowerCase();
+    // Vault records are deliberately never in the search index (D2-3) —
+    // secrets stay out of persistent storage; filtering is in-memory only.
     return items.filter((item) =>
       item.title.toLowerCase().includes(q) || item.values.some((v) => !v.isSecret && v.value.toLowerCase().includes(q)),
     );

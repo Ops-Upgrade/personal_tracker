@@ -9,6 +9,7 @@ import GenericViewPage from "@/components/common/GenericViewPage";
 import { useExpenseActions } from "@/hooks/useExpenseActions";
 import { useExpenseData } from "@/hooks/useExpenseData";
 import GenericDomainModal from "@/components/common/GenericDomainModal";
+import { expenseHaystack } from "@/lib/search/haystacks";
 import { EXPENSE_COLUMNS, EXPENSE_FIELDS } from "@/components/expense/config";
 
 export default function ExpenseAllPage() {
@@ -62,6 +63,8 @@ export default function ExpenseAllPage() {
             }}
             nowYear={nowYear ?? undefined}
             nowMonth={nowMonth ?? undefined}
+            userId={userId}
+            search={{ table: "expenses", getHaystack: expenseHaystack }}
           />
         )}
       </PageShell>

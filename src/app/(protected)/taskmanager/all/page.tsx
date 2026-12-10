@@ -10,6 +10,7 @@ import GenericViewPage from "@/components/common/GenericViewPage";
 import { useTaskActions } from "@/hooks/useTaskActions";
 import { TASK_COLUMNS, TASK_FIELDS, TASK_LAYOUT } from "@/components/taskmanager/config";
 import GenericDomainModal from "@/components/common/GenericDomainModal";
+import { taskHaystack } from "@/lib/search/haystacks";
 
 export default function TaskManagerAllPage() {
   const { userId, nowYear, nowMonth, isLoading, error, refreshData, tasks } = useTaskData();
@@ -54,6 +55,8 @@ export default function TaskManagerAllPage() {
             }}
             nowYear={nowYear ?? undefined}
             nowMonth={nowMonth ?? undefined}
+            userId={userId}
+            search={{ table: "tasks", getHaystack: taskHaystack }}
           />
         )}
       </PageShell>

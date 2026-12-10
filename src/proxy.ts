@@ -10,6 +10,17 @@ const isProdEnv =
 function buildCsp(nonce: string) {
   if (isProdEnv) {
     // Production: maximally locked down, no Vercel domains.
+    //
+    // NOTE (D2-4): `require-trusted-types-for 'script'` is intentionally
+    // NOT present yet. Tiptap's Editor injects its base CSS on mount by
+    // assigning CSS text to a style element (injectCSS defaults to true in
+    // @tiptap/core), which the directive would block — breaking every
+    // richtext modal. Unblock path: set `injectCSS: false` on the
+    // RichTextEditor useEditor options, vendor the ProseMirror base CSS,
+    // then add the directive here. Until then the compensating controls
+    // hold: nonce + strict-dynamic script-src, zero raw HTML sinks in app
+    // code (pinned by src/lib/__tests__/htmlSinks.test.ts), and the
+    // DOMPurify allowlist wrapper for any future HTML-rendering path.
     return [
       "default-src 'self'",
       `script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval' 'strict-dynamic'`,

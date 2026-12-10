@@ -9,7 +9,12 @@ import GenericViewPage from "@/components/common/GenericViewPage";
 import GenericDomainModal from "@/components/common/GenericDomainModal";
 import { useMedicalActions } from "@/hooks/useMedicalActions";
 import { usePagedList } from "@/hooks/usePagedList";
-import { fetchMedicalRecordsPage } from "@/api/medical";
+import {
+  fetchMedicalRecordsPage,
+  fetchMedicalRecordsByIds,
+  fetchMedicalRecords,
+} from "@/api/medical";
+import { medicalRecordHaystack } from "@/lib/search/haystacks";
 import { MEDICAL_FIELDS, MEDICAL_COLUMNS } from "@/components/medical/config";
 
 export default function MedicalAllPage() {
@@ -68,6 +73,18 @@ export default function MedicalAllPage() {
             }}
             nowYear={nowYear ?? undefined}
             nowMonth={nowMonth ?? undefined}
+            userId={userId}
+            search={{
+              table: "records",
+              getHaystack: medicalRecordHaystack,
+              // Paged mode: search runs against the persistent index so it
+              // reaches records beyond the loaded pages (D2-3).
+              fetchByIds: (ids) =>
+                userId ? fetchMedicalRecordsByIds(userId, ids) : Promise.resolve([]),
+              fetchAll: () =>
+                userId ? fetchMedicalRecords(userId) : Promise.resolve([]),
+              placeholder: "Search all medical records…",
+            }}
           />
         )}
       </PageShell>
