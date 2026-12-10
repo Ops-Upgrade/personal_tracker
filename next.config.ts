@@ -3,17 +3,23 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   compiler: {
     /**
-     * Strip every console.* call from production builds (native Next.js
-     * compiler transform, zero runtime overhead). Anything written to the
-     * browser console is public information, so no error detail may ship —
-     * even if a future console.error slips in somewhere. Dev builds keep
-     * console output untouched.
+     * Strip console.* calls from production builds (native Next.js
+     * compiler transform, zero runtime overhead) — EXCEPT console.error.
      *
-     * NOTE: the transform applies to server bundles too — server-side
-     * console.error diagnostics (e.g. TMDB proxy routes) are also removed
-     * from production.
+     * console.error is kept so server-side diagnostics (TMDB proxy routes,
+     * vault PIN, storage failures) actually reach production logs; without
+     * this, production problems leave no trace. Browser-facing noise (log,
+     * warn, debug) is still stripped. NOTE: this also keeps client-side
+     * console.error — call sites must never log sensitive detail there
+     * (the only client console.error sites are profile-update failures,
+     * which log the logged-in user's own error detail — harmless).
+     *
+     * Dev builds keep console output untouched.
      */
-    removeConsole: process.env.NODE_ENV === "production",
+    removeConsole:
+      process.env.NODE_ENV === "production"
+        ? { exclude: ["error"] }
+        : false,
   },
   images: {
     remotePatterns: [

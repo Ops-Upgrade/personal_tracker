@@ -138,7 +138,7 @@ function changedFiles(refLines) {
   const files = new Set();
   for (const line of refLines) {
     const [, localSha, , remoteSha] = line.split(" ");
-    if (!localSha) continue;
+    if (!localSha || localSha === NULL_SHA) continue; // branch deletion — nothing to scan
     const base = remoteSha && remoteSha !== NULL_SHA ? remoteSha : null;
     let out = base
       ? git(["diff", "--name-only", `${base}...${localSha}`])
@@ -478,7 +478,7 @@ function checkGitleaks(refLines, envTouched) {
   } else {
     for (const line of refLines) {
       const [, localSha, , remoteSha] = line.split(" ");
-      if (!localSha) continue;
+      if (!localSha || localSha === NULL_SHA) continue; // branch deletion — nothing to scan
       if (remoteSha && remoteSha !== NULL_SHA) {
         ranges.push(`${remoteSha}..${localSha}`);
       } else {

@@ -1,30 +1,46 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
+import { fetchAllPaged } from "@/api/common/fetchAllPaged";
 import type { Task, TaskPlaintext } from "@/types/taskmanager";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
 const FEATURE = "tasks";
 
-/**
- * Fetch all tasks for a user, decrypt each row, and return hydrated Task[].
- */
-export async function fetchTasks(userId: string): Promise<Task[]> {
-  const supabase = createClient();
-  const { data: rows, error } = await supabase
-    .from("tasks")
-    .select("id, user_id, iv, data, created_at")
-    .eq("user_id", userId);
+const SELECT_COLUMNS = "id, user_id, iv, data, created_at";
 
-  if (error) throw new Error(`Failed to fetch tasks.`);
-  if (!rows || rows.length === 0) return [];
+interface TaskRow {
+  id: string;
+  user_id: string;
+  iv: string;
+  data: string;
+  created_at: string;
+}
 
+async function hydrateTasks(rows: TaskRow[]): Promise<Task[]> {
   return Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
+      const plaintext = await decryptField(row.user_id, row.iv, row.data, FEATURE, row.id);
       const parsed: TaskPlaintext = JSON.parse(plaintext);
       return { id: row.id, created_at: row.created_at, ...parsed };
     })
   );
+}
+
+/**
+ * Fetch all tasks for a user, decrypt each row, and return hydrated Task[].
+ * Pages through the table so no single request hits the 1,000-row cap.
+ */
+export async function fetchTasks(userId: string): Promise<Task[]> {
+  const supabase = createClient();
+  let rows: TaskRow[];
+  try {
+    rows = await fetchAllPaged<TaskRow>(supabase, "tasks", userId, SELECT_COLUMNS);
+  } catch {
+    throw new Error(`Failed to fetch tasks.`);
+  }
+  if (rows.length === 0) return [];
+
+  return hydrateTasks(rows);
 }
 
 /**

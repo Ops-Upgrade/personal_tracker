@@ -1,26 +1,25 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
+import { fetchAllPaged } from "@/api/common/fetchAllPaged";
 import type { Education, EducationPlaintext } from "@/types/education";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
 const FEATURE = "educations";
 
-/**
- * Fetch all educations for a user, decrypt each row, and return hydrated Education[].
- */
-export async function fetchEducations(userId: string): Promise<Education[]> {
-  const supabase = createClient();
-  const { data: rows, error } = await supabase
-    .from("educations")
-    .select("id, user_id, iv, data, created_at")
-    .eq("user_id", userId);
+const SELECT_COLUMNS = "id, user_id, iv, data, created_at";
 
-  if (error) throw new Error("Failed to fetch educations.");
-  if (!rows || rows.length === 0) return [];
+interface EducationRow {
+  id: string;
+  user_id: string;
+  iv: string;
+  data: string;
+  created_at: string;
+}
 
+async function hydrateEducations(rows: EducationRow[]): Promise<Education[]> {
   return Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
+      const plaintext = await decryptField(row.user_id, row.iv, row.data, FEATURE, row.id);
       const raw = JSON.parse(plaintext);
       const parsed: EducationPlaintext = {
         document_ids: [],
@@ -29,6 +28,23 @@ export async function fetchEducations(userId: string): Promise<Education[]> {
       return { id: row.id, created_at: row.created_at, ...parsed };
     })
   );
+}
+
+/**
+ * Fetch all educations for a user, decrypt each row, and return hydrated Education[].
+ * Pages through the table so no single request hits the 1,000-row cap.
+ */
+export async function fetchEducations(userId: string): Promise<Education[]> {
+  const supabase = createClient();
+  let rows: EducationRow[];
+  try {
+    rows = await fetchAllPaged<EducationRow>(supabase, "educations", userId, SELECT_COLUMNS);
+  } catch {
+    throw new Error("Failed to fetch educations.");
+  }
+  if (rows.length === 0) return [];
+
+  return hydrateEducations(rows);
 }
 
 /**

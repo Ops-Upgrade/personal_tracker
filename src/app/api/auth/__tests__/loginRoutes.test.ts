@@ -106,10 +106,14 @@ vi.mock("@ops-upgrade/auth-core/defense", async (importOriginal) => {
   };
 });
 
-function post(route: string, body: unknown) {
+function post(route: string, body: unknown, headers?: Record<string, string>) {
   return new Request(`http://localhost${route}`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-real-ip": "203.0.113.7" },
+    headers: {
+      "content-type": "application/json",
+      "x-real-ip": "203.0.113.7",
+      ...headers,
+    },
     body: JSON.stringify(body),
   });
 }
@@ -227,6 +231,26 @@ describe("login-guard", () => {
 });
 
 describe("login-result", () => {
+  it("rejects a cross-origin request with 403", async () => {
+    const res = await resultPOST(
+      post(
+        API_PATHS.AUTH_LOGIN_RESULT,
+        { ticket: "junk", outcome: "failure" },
+        { origin: "https://evil.example" }
+      )
+    );
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toEqual({ error: "Forbidden" });
+  });
+
+  it("serves responses with Cache-Control: no-store", async () => {
+    const res = await resultPOST(
+      post(API_PATHS.AUTH_LOGIN_RESULT, { ticket: "junk", outcome: "failure" })
+    );
+    expect(res.status).toBe(400);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("records a failure bound to the ticket's email", async () => {
     const ticket = await getTicket();
     const res = await resultPOST(

@@ -15,6 +15,7 @@ import { getNoteTitle } from "@/components/taskmanager/helpers";
 import { NOTE_FIELDS } from "@/components/taskmanager/config";
 import { colRichtext, colDate, colFiles } from "@/components/common/columns";
 import GenericDomainModal from "@/components/common/GenericDomainModal";
+import { noteHaystack } from "@/lib/search/haystacks";
 
 type SortColumn = "name" | "date";
 
@@ -126,6 +127,8 @@ export default function NotesPage() {
           }}
           nowYear={nowYear ?? undefined}
           nowMonth={nowMonth ?? undefined}
+          userId={userId}
+          search={{ table: "notes", getHaystack: noteHaystack }}
         />
       )}
 

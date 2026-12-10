@@ -1,8 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getR2Client, R2_BUCKET } from "@/lib/r2";
 import { getAuthenticatedUserId } from "../_helpers/auth";
+import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
+import { assertSameOrigin } from "@/app/api/_helpers/sameOrigin";
 
 /** R2 object names are always server-generated UUIDs with an .enc extension. */
 const FILE_NAME_PATTERN =
@@ -21,21 +23,24 @@ const FILE_NAME_PATTERN =
  *   url: string — presigned GET URL (valid for 5 minutes)
  */
 export async function POST(request: NextRequest) {
+  const originRejection = assertSameOrigin(request);
+  if (originRejection) return originRejection;
+
   const userId = await getAuthenticatedUserId();
   if (!userId) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return apiNoStoreJson({ error: "Unauthorized" }, { status: 401 });
   }
 
   let body: { fileName?: string };
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return apiNoStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   const { fileName } = body;
   if (!fileName) {
-    return NextResponse.json(
+    return apiNoStoreJson(
       { error: "Missing required field: fileName" },
       { status: 400 }
     );
@@ -43,7 +48,7 @@ export async function POST(request: NextRequest) {
 
   // Validate fileName matches expected pattern: UUID.enc
   if (!FILE_NAME_PATTERN.test(fileName)) {
-    return NextResponse.json({ error: "Invalid fileName format" }, { status: 400 });
+    return apiNoStoreJson({ error: "Invalid fileName format" }, { status: 400 });
   }
 
   // Unified documents/ store — the user scope comes from the session only
@@ -56,5 +61,5 @@ export async function POST(request: NextRequest) {
 
   const url = await getSignedUrl(getR2Client(), command, { expiresIn: 300 });
 
-  return NextResponse.json({ url });
+  return apiNoStoreJson({ url });
 }

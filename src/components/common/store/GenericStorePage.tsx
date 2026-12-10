@@ -47,6 +47,7 @@ import {
 import { getUniqueFileName } from "@/lib/viewHelpers";
 import { useLocalStorage } from "@/lib/useLocalStorage";
 import { getSession } from "@/api/auth";
+import { ROUTES } from "@/routes/paths";
 import {
   updateDocument,
   deleteDocument,
@@ -404,7 +405,7 @@ function GenericDocStore<T extends { id: string }>({
       try {
         const session = await getSession();
         if (!session) {
-          window.location.href = "/auth/login";
+          window.location.href = ROUTES.LOGIN;
           return;
         }
         setUserId(session.user.id);
@@ -1219,6 +1220,8 @@ function GenericRecordStore<T extends { id: string }>({
   const filtered = useMemo(() => {
     if (!searchQuery) return items;
     const q = searchQuery.toLowerCase();
+    // Vault records are deliberately never in the search index (D2-3) —
+    // secrets stay out of persistent storage; filtering is in-memory only.
     return items.filter((item) =>
       item.title.toLowerCase().includes(q) || item.values.some((v) => !v.isSecret && v.value.toLowerCase().includes(q)),
     );

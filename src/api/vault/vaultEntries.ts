@@ -1,5 +1,6 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
+import { fetchAllPaged } from "@/api/common/fetchAllPaged";
 import type {
   VaultSection,
   PersonalRecord,
@@ -10,6 +11,17 @@ import type {
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
 const FEATURE = "vault_entries";
+
+const SELECT_COLUMNS = "id, user_id, section, iv, data, created_at";
+
+interface VaultRow {
+  id: string;
+  user_id: string;
+  section: string;
+  iv: string;
+  data: string;
+  created_at: string;
+}
 
 // ── Helpers ──
 
@@ -24,23 +36,25 @@ function parseVaultEntry<T extends VaultEntryPlaintextUnion>(
 
 /**
  * Fetch all vault entries for a user (all sections).
+ * Pages through the table so no single request hits the 1,000-row cap.
  */
 export async function fetchVaultEntries(
   userId: string
 ): Promise<(PersonalRecord | PasswordEntry | BankEntry)[]> {
   const supabase = createClient();
-  const { data: rows, error } = await supabase
-    .from("vault_entries")
-    .select("id, user_id, section, iv, data, created_at")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false });
-
-  if (error) throw new Error(`Failed to fetch vault entries.`);
-  if (!rows || rows.length === 0) return [];
+  let rows: VaultRow[];
+  try {
+    rows = await fetchAllPaged<VaultRow>(supabase, "vault_entries", userId, SELECT_COLUMNS, {
+      ascending: false,
+    });
+  } catch {
+    throw new Error(`Failed to fetch vault entries.`);
+  }
+  if (rows.length === 0) return [];
 
   return Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
+      const plaintext = await decryptField(row.user_id, row.iv, row.data, FEATURE, row.id);
       const raw = JSON.parse(plaintext) as VaultEntryPlaintextUnion;
       return parseVaultEntry(row, raw);
     })
@@ -49,28 +63,29 @@ export async function fetchVaultEntries(
 
 /**
  * Fetch vault entries for a specific section.
+ * Pages through the table so no single request hits the 1,000-row cap.
  */
 export async function fetchVaultEntriesBySection(
   userId: string,
   section: VaultSection
 ): Promise<(PersonalRecord | PasswordEntry | BankEntry)[]> {
   const supabase = createClient();
-  const { data: rows, error } = await supabase
-    .from("vault_entries")
-    .select("id, user_id, section, iv, data, created_at")
-    .eq("user_id", userId)
-    .eq("section", section)
-    .order("created_at", { ascending: false });
-
-  if (error)
+  let rows: VaultRow[];
+  try {
+    rows = await fetchAllPaged<VaultRow>(supabase, "vault_entries", userId, SELECT_COLUMNS, {
+      ascending: false,
+      extraEqFilters: [["section", section]],
+    });
+  } catch {
     throw new Error(
       `Failed to fetch vault entries for ${section}.`
     );
-  if (!rows || rows.length === 0) return [];
+  }
+  if (rows.length === 0) return [];
 
   return Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
+      const plaintext = await decryptField(row.user_id, row.iv, row.data, FEATURE, row.id);
       const raw = JSON.parse(plaintext) as VaultEntryPlaintextUnion;
       return parseVaultEntry(row, raw);
     })

@@ -1,10 +1,21 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
+import { fetchAllPaged } from "@/api/common/fetchAllPaged";
 import type { Document, DocumentPlaintext } from "@/types/document";
 import { getUniqueFileName } from "@/lib/viewHelpers";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
 const FEATURE = "documents";
+
+const SELECT_COLUMNS = "id, user_id, iv, data, created_at";
+
+interface DocumentRow {
+  id: string;
+  user_id: string;
+  iv: string;
+  data: string;
+  created_at: string;
+}
 
 // ── In-memory session cache ──
 // Fetching documents requires decrypting every row, so we cache the full
@@ -33,13 +44,13 @@ export async function fetchDocuments(userId: string): Promise<Document[]> {
   }
 
   const supabase = createClient();
-  const { data: rows, error } = await supabase
-    .from("documents")
-    .select("id, user_id, iv, data, created_at")
-    .eq("user_id", userId);
-
-  if (error) throw new Error("Failed to fetch documents.");
-  if (!rows || rows.length === 0) {
+  let rows: DocumentRow[];
+  try {
+    rows = await fetchAllPaged<DocumentRow>(supabase, "documents", userId, SELECT_COLUMNS);
+  } catch {
+    throw new Error("Failed to fetch documents.");
+  }
+  if (rows.length === 0) {
     cachedDocuments = [];
     cacheUserId = userId;
     return [];

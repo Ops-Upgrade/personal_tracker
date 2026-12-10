@@ -1,9 +1,20 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
+import { fetchAllPaged } from "@/api/common/fetchAllPaged";
 import type { Media, MediaPlaintext, EpisodeTracking, SeasonTracking } from "@/types/media";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
 const FEATURE = "media";
+
+const SELECT_COLUMNS = "id, user_id, iv, data, created_at";
+
+interface MediaRow {
+  id: string;
+  user_id: string;
+  iv: string;
+  data: string;
+  created_at: string;
+}
 
 // ── In-memory session cache ──
 // Because tmdb_id lives inside an encrypted blob, Supabase cannot filter by it.
@@ -33,13 +44,13 @@ export async function listMedia(userId: string): Promise<Media[]> {
   }
 
   const supabase = createClient();
-  const { data: rows, error } = await supabase
-    .from("media")
-    .select("id, user_id, iv, data, created_at")
-    .eq("user_id", userId);
-
-  if (error) throw new Error(`Failed to fetch media.`);
-  if (!rows || rows.length === 0) {
+  let rows: MediaRow[];
+  try {
+    rows = await fetchAllPaged<MediaRow>(supabase, "media", userId, SELECT_COLUMNS);
+  } catch {
+    throw new Error(`Failed to fetch media.`);
+  }
+  if (rows.length === 0) {
     cachedMedia = [];
     cacheUserId = userId;
     return [];
@@ -109,14 +120,13 @@ export async function getMediaByTmdbId(
  */
 export async function cleanupDuplicateMedia(userId: string): Promise<number> {
   const supabase = createClient();
-  const { data: rows, error } = await supabase
-    .from("media")
-    .select("id, user_id, iv, data, created_at")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: true });
-
-  if (error) throw new Error(`Failed to fetch media for cleanup.`);
-  if (!rows || rows.length <= 1) return 0;
+  let rows: MediaRow[];
+  try {
+    rows = await fetchAllPaged<MediaRow>(supabase, "media", userId, SELECT_COLUMNS);
+  } catch {
+    throw new Error(`Failed to fetch media for cleanup.`);
+  }
+  if (rows.length <= 1) return 0;
 
   // Decrypt all rows to read tmdb_id + type
   const decrypted = await Promise.all(

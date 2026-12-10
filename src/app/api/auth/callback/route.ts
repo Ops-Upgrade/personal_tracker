@@ -17,10 +17,16 @@ export async function GET(request: NextRequest) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error) {
-      return NextResponse.redirect(`${origin}${next}`);
+      const redirectResponse = NextResponse.redirect(`${origin}${next}`);
+      redirectResponse.headers.set("Cache-Control", "no-store");
+      return redirectResponse;
     }
   }
 
   // If code exchange fails, redirect to login with error
-  return NextResponse.redirect(`${origin}${AUTH_ROUTE}?error=auth_callback_failed`);
+  const redirectResponse = NextResponse.redirect(
+    `${origin}${AUTH_ROUTE}?error=auth_callback_failed`
+  );
+  redirectResponse.headers.set("Cache-Control", "no-store");
+  return redirectResponse;
 }

@@ -1,29 +1,41 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
+import { fetchAllPaged } from "@/api/common/fetchAllPaged";
 import type { MediaCollection, MediaCollectionPlaintext } from "@/types/media";
 import { listMedia, unlinkFromCollection } from "./media";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
 const FEATURE = "media_collections";
 
+const SELECT_COLUMNS = "id, user_id, iv, data, created_at";
+
+interface CollectionRow {
+  id: string;
+  user_id: string;
+  iv: string;
+  data: string;
+  created_at: string;
+}
+
 /**
  * Fetch all collection rows for a user, decrypt each, and return hydrated MediaCollection[].
+ * Pages through the table so no single request hits the 1,000-row cap.
  */
 export async function listCollections(
   userId: string
 ): Promise<MediaCollection[]> {
   const supabase = createClient();
-  const { data: rows, error } = await supabase
-    .from("media_collections")
-    .select("id, user_id, iv, data, created_at")
-    .eq("user_id", userId);
-
-  if (error) throw new Error("Failed to fetch collections.");
-  if (!rows || rows.length === 0) return [];
+  let rows: CollectionRow[];
+  try {
+    rows = await fetchAllPaged<CollectionRow>(supabase, "media_collections", userId, SELECT_COLUMNS);
+  } catch {
+    throw new Error("Failed to fetch collections.");
+  }
+  if (rows.length === 0) return [];
 
   return Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
+      const plaintext = await decryptField(row.user_id, row.iv, row.data, FEATURE, row.id);
       const raw = JSON.parse(plaintext);
       const parsed: MediaCollectionPlaintext = {
         name: raw.name,

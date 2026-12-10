@@ -27,6 +27,7 @@ const { state, adminClient, limitMock, consumedStoreMock } = vi.hoisted(() => {
     lookupError: null as { message: string } | null,
     updates: [] as Array<Record<string, unknown>>,
     passwordUpdates: [] as Array<{ id: string; attrs: Record<string, unknown> }>,
+    authError: null as { message: string } | null,
     blocked: false,
     consumedKeys: new Set<string>(),
   };
@@ -57,7 +58,7 @@ const { state, adminClient, limitMock, consumedStoreMock } = vi.hoisted(() => {
         updateUserById: vi.fn(
           async (id: string, attrs: Record<string, unknown>) => {
             state.passwordUpdates.push({ id, attrs });
-            return { error: null };
+            return { error: state.authError };
           }
         ),
       },
@@ -102,12 +103,13 @@ const RESET_GENERIC = "Invalid request.";
 const RECOVERY_GENERIC =
   "If this account exists and has a recovery key, you may reset your password.";
 
-function post(route: string, body: unknown) {
+function post(route: string, body: unknown, headers?: Record<string, string>) {
   return new Request(`http://localhost${route}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       "x-real-ip": "203.0.113.7",
+      ...headers,
     },
     body: JSON.stringify(body),
   });
@@ -120,6 +122,7 @@ beforeEach(() => {
   state.lookupError = null;
   state.updates = [];
   state.passwordUpdates = [];
+  state.authError = null;
   state.blocked = false;
   state.consumedKeys.clear();
 });
@@ -207,6 +210,54 @@ describe("reset-password enumeration parity", () => {
     ]);
   });
 
+  it("restores the previous key material when the auth update fails (D1-4)", async () => {
+    const body = { ...baseBody, reset_token: generateResetToken("user-real") };
+    state.keyRow = {
+      user_id: "user-real",
+      salt: "old-salt",
+      iv: "old-iv",
+      wrapped_dek: "old-wrapped",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    state.authError = { message: "auth rejected the new password" };
+
+    const res = await resetPasswordPOST(post("/api/auth/reset-password", body));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: RESET_GENERIC });
+
+    // First write: the new key material. Second write: the rollback.
+    expect(state.updates).toHaveLength(2);
+    expect(state.updates[0]).toEqual(
+      expect.objectContaining({ salt: "s", iv: "i", wrapped_dek: "w" })
+    );
+    expect(state.updates[1]).toEqual({
+      salt: "old-salt",
+      iv: "old-iv",
+      wrapped_dek: "old-wrapped",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    expect(state.passwordUpdates).toEqual([
+      { id: "user-real", attrs: { password: "new-password" } },
+    ]);
+  });
+
+  it("rejects a cross-origin reset request with 403", async () => {
+    const res = await resetPasswordPOST(
+      post("/api/auth/reset-password", baseBody, {
+        origin: "https://evil.example",
+      })
+    );
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toEqual({ error: "Forbidden" });
+    // Rejected before any DB or auth work.
+    expect(adminClient.from).not.toHaveBeenCalled();
+  });
+
+  it("serves reset-password responses with Cache-Control: no-store", async () => {
+    const res = await resetPasswordPOST(post("/api/auth/reset-password", baseBody));
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("rate-limits at 429 with a uniform message", async () => {
     state.blocked = true;
 
@@ -219,6 +270,13 @@ describe("reset-password enumeration parity", () => {
 });
 
 describe("recovery-data enumeration parity", () => {
+  it("serves responses with Cache-Control: no-store", async () => {
+    const res = await recoveryDataPOST(
+      post("/api/auth/recovery-data", { email: "ghost@example.com" })
+    );
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("returns deterministic dummy data for an unknown email", async () => {
     const res = await recoveryDataPOST(
       post("/api/auth/recovery-data", { email: "ghost@example.com" })

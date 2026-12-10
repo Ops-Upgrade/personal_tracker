@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
 import { getAuthenticatedUserId } from "@/app/api/storage/_helpers/auth";
 import { TMDB_HEADERS } from "../_helpers/headers";
 import { fetchTmdb } from "@/lib/tmdb/fetchTmdb";
@@ -12,12 +12,12 @@ export async function POST(request: Request) {
   try {
     const userId = await getAuthenticatedUserId();
     if (!userId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return apiNoStoreJson({ error: "Unauthorized" }, { status: 401 });
     }
 
     const apiKey = process.env.TMDB_API_KEY;
     if (!apiKey) {
-      return NextResponse.json(
+      return apiNoStoreJson(
         { error: "TMDB API key not configured" },
         { status: 500 }
       );
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     };
 
     if (!tmdb_id || !type) {
-      return NextResponse.json(
+      return apiNoStoreJson(
         { error: "tmdb_id and type are required" },
         { status: 400 }
       );
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
 
     if (tmdbResult.kind !== "ok") {
       console.error("TMDB details error:", tmdbResult.error);
-      return NextResponse.json(
+      return apiNoStoreJson(
         {
           error: tmdbResult.error,
           transient: tmdbResult.kind === "transient",
@@ -148,10 +148,10 @@ export async function POST(request: Request) {
       watch_providers: d["watch/providers"]?.results?.IN,
     };
 
-    return NextResponse.json(details);
+    return apiNoStoreJson(details);
   } catch (err) {
     console.error("TMDB details proxy error:", err);
-    return NextResponse.json(
+    return apiNoStoreJson(
       { error: "Internal server error", transient: false },
       { status: 500 },
     );

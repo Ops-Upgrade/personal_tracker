@@ -269,6 +269,26 @@ export async function decryptBlob(
 // --- Payload format (versioned, AAD-bound) ---
 
 /**
+ * Crypto agility (D2-6) — the `v1|` prefix is the single version signal
+ * for both field payloads and file blobs. When the envelope format next
+ * changes, add explicit `alg` / `kdf` / `key_id` fields BESIDE the version
+ * marker (e.g. `v2|alg=aes-256-gcm|kdf=argon2id-v1|key_id=...|<aad>|...`),
+ * keep the old parsers for read-compatibility, and migrate rows
+ * re-encrypt-on-write — the same pattern the v0→v1 AAD rollout used.
+ *
+ * GCM invocation bound: NIST SP 800-38D limits a key to ~2^32
+ * invocations at a fixed IV size. At this app's write rate (a few
+ * thousand encrypted fields per user, per year) the bound is trivially
+ * far away — no rekeying needed, but a key-rotation feature (see the
+ * key-management policy, D3-2a) is the trigger to revisit it.
+ *
+ * Future wraps: AES-KW (nonce-free) is the candidate for future
+ * DEK-wrap upgrades. The password-KEK and recovery-KEK derivation
+ * contexts are already distinct — any future `kdf` field must keep them
+ * distinct.
+ */
+
+/**
  * Build the AAD context string for a feature row: `feature|userId|rowId`.
  * This value is bound into the GCM tag, so a row moved between tables,
  * users or row ids no longer decrypts.

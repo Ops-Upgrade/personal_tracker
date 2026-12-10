@@ -77,6 +77,9 @@ Use `getServerDateIST()` from `src/api/serverDate.ts` to get the current IST cal
 ### CSP considerations
 
 `'wasm-unsafe-eval'` is required in the script-src directive for `hash-wasm` Argon2id. This does NOT enable JS `eval()`. Do not remove it.
+- **Third-party scripts: SRI or nothing (D2-4).** The strict CSP trusts only `'self'` + per-request nonces. Any future third-party script must be pinned with SRI (`integrity` + `crossorigin`) or not added at all — an unpinned CDN script would be both a supply-chain and a CSP-model violation.
+- **Trusted Types are a known target, not yet enabled (D2-4).** `require-trusted-types-for 'script'` is blocked by Tiptap's `injectCSS` innerHTML write; see the comment in `src/proxy.ts` `buildCsp()` for the exact unblock path.
+- **No raw HTML sinks.** Never add `innerHTML` / `dangerouslySetInnerHTML` / `insertAdjacentHTML` / `document.write` to app code — `src/lib/__tests__/htmlSinks.test.ts` pins this. Any future path that renders Tiptap HTML as HTML must go through `sanitizeTiptapHtml()` from `@/lib/sanitizeHtml` (DOMPurify allowlist).
 
 ### Key env vars
 
@@ -92,7 +95,7 @@ Use `getServerDateIST()` from `src/api/serverDate.ts` to get the current IST cal
 
 Treat the Supabase Dashboard SQL/Table editor as **read-only for schema** — all DDL and RLS changes must go through versioned files in `supabase/migrations/`.
 
-1. Create a migration with `npm run db:new <name>` and write the table DDL using the standard encrypted-blob shape (`id UUID PK`, `user_id UUID FK → auth.users`, `iv TEXT`, `data TEXT`, `created_at TIMESTAMPTZ`) with `ENABLE ROW LEVEL SECURITY` and `TO authenticated` RLS (`USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id)`), revoking `anon` table privileges.
+1. Create a migration with `npm run db:new <name>` and write the table DDL using the standard encrypted-blob shape (`id UUID PK`, `user_id UUID FK → auth.users`, `iv TEXT`, `data TEXT`, `created_at TIMESTAMPTZ`) with `ENABLE ROW LEVEL SECURITY` and `TO authenticated` RLS (`USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id)`), revoking `anon` table privileges. **Never fix a `42501` permission error with `GRANT ALL`** — grant the least privilege the task actually needs (D2-5).
 2. Validate locally before touching remote: `npm run db:reset` (recommended, requires local Docker) → `npm run db:dry-run` → `npm run db:push` → `npm run db:status`.
 3. Create `src/api/<feature>/<feature>.ts` with encrypted CRUD functions.
 4. Create `src/api/<feature>/index.ts` barrel export.

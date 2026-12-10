@@ -9,6 +9,7 @@ import GenericViewPage from "@/components/common/GenericViewPage";
 import { useEducationActions } from "@/hooks/useEducationActions";
 import { useEducationData } from "@/hooks/useEducationData";
 import GenericDomainModal from "@/components/common/GenericDomainModal";
+import { educationHaystack } from "@/lib/search/haystacks";
 import { EDUCATION_COLUMNS, EDUCATION_FIELDS, EDUCATION_LAYOUT } from "@/components/education/config";
 
 export default function EducationAllPage() {
@@ -56,6 +57,8 @@ export default function EducationAllPage() {
             }}
             nowYear={nowYear ?? undefined}
             nowMonth={nowMonth ?? undefined}
+            userId={userId}
+            search={{ table: "educations", getHaystack: educationHaystack }}
           />
         )}
       </PageShell>

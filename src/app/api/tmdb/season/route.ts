@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
 import { getAuthenticatedUserId } from "@/app/api/storage/_helpers/auth";
 import { TMDB_HEADERS } from "../_helpers/headers";
 import { fetchTmdb } from "@/lib/tmdb/fetchTmdb";
@@ -9,12 +9,12 @@ export async function POST(request: Request) {
   try {
     const userId = await getAuthenticatedUserId();
     if (!userId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return apiNoStoreJson({ error: "Unauthorized" }, { status: 401 });
     }
 
     const apiKey = process.env.TMDB_API_KEY;
     if (!apiKey) {
-      return NextResponse.json(
+      return apiNoStoreJson(
         { error: "TMDB API key not configured" },
         { status: 500 }
       );
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     };
 
     if (!tmdb_id || season_number === undefined) {
-      return NextResponse.json(
+      return apiNoStoreJson(
         { error: "tmdb_id and season_number are required" },
         { status: 400 }
       );
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
 
     if (tmdbResult.kind !== "ok") {
       console.error("TMDB season error:", tmdbResult.error);
-      return NextResponse.json(
+      return apiNoStoreJson(
         {
           error: tmdbResult.error,
           transient: tmdbResult.kind === "transient",
@@ -74,10 +74,10 @@ export async function POST(request: Request) {
       ),
     };
 
-    return NextResponse.json(seasonDetails);
+    return apiNoStoreJson(seasonDetails);
   } catch (err) {
     console.error("TMDB season proxy error:", err);
-    return NextResponse.json(
+    return apiNoStoreJson(
       { error: "Internal server error", transient: false },
       { status: 500 },
     );

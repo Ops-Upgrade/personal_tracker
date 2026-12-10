@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
 import {
   createLoginGuard,
   createUpstashLoginGuardStore,
@@ -38,17 +38,17 @@ export async function POST(request: Request) {
     const body = await request.json();
     email = typeof body.email === "string" ? body.email : "";
   } catch {
-    return NextResponse.json({ error: INVALID_REQUEST }, { status: 400 });
+    return apiNoStoreJson({ error: INVALID_REQUEST }, { status: 400 });
   }
 
   email = email.trim().toLowerCase();
   if (!email || !EMAIL_RE.test(email)) {
-    return NextResponse.json({ error: INVALID_REQUEST }, { status: 400 });
+    return apiNoStoreJson({ error: INVALID_REQUEST }, { status: 400 });
   }
 
   const ipResult = await ipLimiter().limit(clientIp(request));
   if (!ipResult.success) {
-    return NextResponse.json(
+    return apiNoStoreJson(
       { error: TOO_MANY },
       {
         status: 429,
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
 
   const retryAfterMs = await loginGuard.retryAfterMs(email);
   if (retryAfterMs > 0) {
-    return NextResponse.json(
+    return apiNoStoreJson(
       { error: TOO_MANY },
       {
         status: 429,
@@ -74,8 +74,8 @@ export async function POST(request: Request) {
 
   try {
     const ticket = mintLoginTicket(email);
-    return NextResponse.json({ ticket });
+    return apiNoStoreJson({ ticket });
   } catch {
-    return NextResponse.json({ error: SERVER_ERROR }, { status: 500 });
+    return apiNoStoreJson({ error: SERVER_ERROR }, { status: 500 });
   }
 }

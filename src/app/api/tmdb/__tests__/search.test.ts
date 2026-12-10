@@ -45,6 +45,15 @@ afterEach(() => {
 });
 
 describe("auth and configuration", () => {
+  it("serves responses with Cache-Control: no-store", async () => {
+    authMock.mockResolvedValue(null);
+
+    const res = await POST(req({ query: "x", type: "multi" }));
+
+    expect(res.status).toBe(401);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("returns 401 without a session", async () => {
     authMock.mockResolvedValue(null);
 

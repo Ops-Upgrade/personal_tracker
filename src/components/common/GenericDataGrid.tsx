@@ -1,8 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import type { ColumnDef, ColumnToken, TextColor } from "./GenericViewPage";
 import SortableHeader from "./SortableHeader";
+import { useVirtualRows } from "@/hooks/useVirtualRows";
 import type { SortState } from "./SortableHeader";
 import PriorityBadge from "./PriorityBadge";
 import { PaperClipIcon } from "./Icons";
@@ -50,6 +51,18 @@ export interface GenericDataGridProps<T, C extends string = string> {
 
   /** When provided, prepends a checkbox track (header select-all + row checkboxes). */
   selection?: GridSelection;
+
+  // ── Windowed-row virtualization (D2-1) ──
+  /**
+   * Once `items.length` reaches this count, only the visible slice of rows
+   * is rendered (plus overscan). Unrendered rows keep their grid tracks
+   * reserved, so scroll height and subgrid alignment are unchanged.
+   * Default 100 — below that, rendering every row is cheaper than
+   * windowing. Set to a very large number to disable.
+   */
+  virtualizeThreshold?: number;
+  /** Extra rows rendered beyond the visible window on each side. Default 6. */
+  virtualOverscan?: number;
 }
 
 // ── Helpers ──
@@ -213,11 +226,28 @@ export default function GenericDataGrid<T, C extends string = string>({
   rowAction,
   getItemClassName,
   selection,
+  virtualizeThreshold = 100,
+  virtualOverscan = 6,
 }: GenericDataGridProps<T, C>) {
   const resolveRowClass = (item: T): string => {
     if (typeof rowClassName === "function") return rowClassName(item);
     return rowClassName ?? "";
   };
+
+  // ── Windowed-row virtualization (D2-1) ──
+  // The hook measures header/row heights from live DOM and returns the
+  // visible window. Row heights are uniform (single-line truncating cells),
+  // so the whole window derives from scroll arithmetic — see useVirtualRows.
+  const gridRef = useRef<HTMLDivElement>(null);
+  const virtualize = items.length >= virtualizeThreshold;
+  const { start, end, metrics } = useVirtualRows({
+    count: items.length,
+    gridRef,
+    enabled: virtualize,
+    overscan: virtualOverscan,
+  });
+  // Pre-measurement estimate so a huge list's first frame is already windowed.
+  const rowMetrics = metrics ?? { headerHeight: 36, rowHeight: 40, rowGap: 8 };
 
   if (items.length === 0) {
     return (
@@ -235,15 +265,26 @@ export default function GenericDataGrid<T, C extends string = string>({
   return (
     <div className="w-full overflow-x-auto pb-2 -mb-2">
       <div
+        ref={gridRef}
+        data-vgrid
         className="grid items-stretch w-full min-w-0"
       style={{
         gridTemplateColumns: template,
         columnGap: "0.5rem",
         rowGap: "0.5rem",
+        // Virtualized mode: reserve one fixed track per row (including
+        // unrendered ones) so the grid keeps its full scroll height and
+        // rows sit in the right tracks via explicit grid-row placement.
+        ...(virtualize
+          ? {
+              gridTemplateRows: `${rowMetrics.headerHeight}px repeat(${items.length}, ${rowMetrics.rowHeight}px)`,
+            }
+          : {}),
       }}
     >
       {/* Column headers — one subgrid row spanning all tracks */}
       <div
+        data-vgrid-header
         className="group col-span-full grid grid-cols-subgrid items-center gap-x-2 border-b border-zinc-200 px-2 pb-2 pl-[3px] dark:border-zinc-700"
         style={{ gridTemplateColumns: "subgrid" }}
       >
@@ -295,8 +336,11 @@ export default function GenericDataGrid<T, C extends string = string>({
         {rowAction && <div aria-hidden="true" />}
       </div>
 
-      {/* Item rows — each is a subgrid row spanning all tracks */}
-      {items.map((item, i) => {
+      {/* Item rows — each is a subgrid row spanning all tracks. In
+          virtualized mode only the [start, end) window renders; explicit
+          grid-row placement keeps every row in its reserved track. */}
+      {(virtualize ? items.slice(start, end) : items).map((item, sliceIndex) => {
+        const i = virtualize ? start + sliceIndex : sliceIndex;
         const extraClass =
           resolveRowClass(item) +
           (getItemClassName ? ` ${getItemClassName(item)}` : "");
@@ -304,6 +348,8 @@ export default function GenericDataGrid<T, C extends string = string>({
         return (
           <div
             key={getItemKey(item) || i}
+            data-row-index={i}
+            {...(virtualize && sliceIndex === 0 ? { "data-vgrid-probe": "" } : {})}
             role={clickable ? "button" : undefined}
             tabIndex={clickable ? 0 : undefined}
             onClick={clickable ? () => onRowClick!(item) : undefined}
@@ -324,7 +370,11 @@ export default function GenericDataGrid<T, C extends string = string>({
             }
             className={`group col-span-full grid grid-cols-subgrid items-center gap-x-2 rounded-md border border-zinc-200 px-2 py-1.5 text-left text-sm transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800/60 ${clickable ? "cursor-pointer" : ""
               } ${extraClass}`}
-            style={{ gridTemplateColumns: "subgrid" }}
+            style={{
+              gridTemplateColumns: "subgrid",
+              // Header sits in track 1; data row i sits in track i + 2.
+              ...(virtualize ? { gridRowStart: i + 2 } : {}),
+            }}
           >
             {selection && (
               <div className="flex items-center justify-center">

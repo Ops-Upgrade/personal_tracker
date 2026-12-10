@@ -1,26 +1,38 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
+import { fetchAllPaged } from "@/api/common/fetchAllPaged";
 import type { Note, NotePlaintext } from "@/types/taskmanager";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
 const FEATURE = "notes";
 
+const SELECT_COLUMNS = "id, user_id, iv, data, created_at";
+
+interface NoteRow {
+  id: string;
+  user_id: string;
+  iv: string;
+  data: string;
+  created_at: string;
+}
+
 /**
  * Fetch all notes for a user, decrypt each row, and return hydrated Note[].
+ * Pages through the table so no single request hits the 1,000-row cap.
  */
 export async function fetchNotes(userId: string): Promise<Note[]> {
   const supabase = createClient();
-  const { data: rows, error } = await supabase
-    .from("notes")
-    .select("id, user_id, iv, data, created_at")
-    .eq("user_id", userId);
-
-  if (error) throw new Error(`Failed to fetch notes.`);
-  if (!rows || rows.length === 0) return [];
+  let rows: NoteRow[];
+  try {
+    rows = await fetchAllPaged<NoteRow>(supabase, "notes", userId, SELECT_COLUMNS);
+  } catch {
+    throw new Error(`Failed to fetch notes.`);
+  }
+  if (rows.length === 0) return [];
 
   return Promise.all(
     rows.map(async (row) => {
-      const plaintext = await decryptField(userId, row.iv, row.data, FEATURE, row.id);
+      const plaintext = await decryptField(row.user_id, row.iv, row.data, FEATURE, row.id);
       const parsed: NotePlaintext = JSON.parse(plaintext);
       return { id: row.id, created_at: row.created_at, ...parsed };
     })

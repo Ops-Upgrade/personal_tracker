@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
+import { assertSameOrigin } from "@/app/api/_helpers/sameOrigin";
 import {
   consumeLoginTicket,
   createGlobalMonitor,
@@ -37,6 +38,9 @@ function clientIp(request: Request): string {
 }
 
 export async function POST(request: Request) {
+  const originRejection = assertSameOrigin(request);
+  if (originRejection) return originRejection;
+
   let ticket = "";
   let outcome = "";
   let accessToken = "";
@@ -47,16 +51,16 @@ export async function POST(request: Request) {
     accessToken =
       typeof body.accessToken === "string" ? body.accessToken : "";
   } catch {
-    return NextResponse.json({ error: INVALID_REQUEST }, { status: 400 });
+    return apiNoStoreJson({ error: INVALID_REQUEST }, { status: 400 });
   }
 
   if (!ticket || (outcome !== "success" && outcome !== "failure")) {
-    return NextResponse.json({ error: INVALID_REQUEST }, { status: 400 });
+    return apiNoStoreJson({ error: INVALID_REQUEST }, { status: 400 });
   }
 
   const ipResult = await ipLimiter().limit(clientIp(request));
   if (!ipResult.success) {
-    return NextResponse.json(
+    return apiNoStoreJson(
       { error: TOO_MANY },
       {
         status: 429,
@@ -71,7 +75,7 @@ export async function POST(request: Request) {
 
   const consumed = await consumeLoginTicket(ticket, ticketStore);
   if (!consumed) {
-    return NextResponse.json({ error: INVALID_REQUEST }, { status: 400 });
+    return apiNoStoreJson({ error: INVALID_REQUEST }, { status: 400 });
   }
   const email = consumed.email;
 
@@ -82,10 +86,10 @@ export async function POST(request: Request) {
     if (claims?.email && normalizeEmail(claims.email) === email) {
       await loginGuard.recordSuccess(email);
     }
-    return NextResponse.json({ ok: true });
+    return apiNoStoreJson({ ok: true });
   }
 
   await loginGuard.recordFailure(email);
   await globalMonitor.recordFailure(email);
-  return NextResponse.json({ ok: true });
+  return apiNoStoreJson({ ok: true });
 }

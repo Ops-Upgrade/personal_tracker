@@ -5,6 +5,7 @@ import Image from "next/image";
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import Button from "@/components/common/Button";
 import ImageCropperModal from "@/components/common/ImageCropperModal";
+import { profileErrorMessage } from "./profileMessages";
 import { Pencil } from "lucide-react";
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
@@ -95,7 +96,10 @@ export default function ProfileForm({
           upsert: true,
         });
 
-      if (uploadError) throw new Error(uploadError.message);
+      if (uploadError) {
+        console.error("Avatar upload failed:", uploadError);
+        throw new Error(profileErrorMessage("avatar"));
+      }
 
       // Update user_metadata with avatar timestamp for cache busting
       const avatarUpdatedAt = new Date().toISOString();
@@ -103,7 +107,10 @@ export default function ProfileForm({
         data: { avatar_updated_at: avatarUpdatedAt },
       });
 
-      if (updateError) throw new Error(updateError.message);
+      if (updateError) {
+        console.error("Avatar metadata update failed:", updateError);
+        throw new Error(profileErrorMessage("avatar"));
+      }
 
       // Refresh the avatar URL with cache busting
       const { data: urlData } = supabase.storage
@@ -116,10 +123,8 @@ export default function ProfileForm({
 
       setSuccess(true);
       onProfileUpdated();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to upload avatar."
-      );
+    } catch {
+      setError(profileErrorMessage("avatar"));
     } finally {
       setSaving(false);
     }
@@ -138,14 +143,15 @@ export default function ProfileForm({
         data: { full_name: trimmed || null },
       });
 
-      if (updateError) throw new Error(updateError.message);
+      if (updateError) {
+        console.error("Name update failed:", updateError);
+        throw new Error(profileErrorMessage("name"));
+      }
 
       setSuccess(true);
       onProfileUpdated();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to update name."
-      );
+    } catch {
+      setError(profileErrorMessage("name"));
     } finally {
       setSaving(false);
     }
