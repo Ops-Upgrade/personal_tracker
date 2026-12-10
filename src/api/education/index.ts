@@ -1,1 +1,1 @@
-export { fetchEducations, fetchEducationsPage, createEducation, updateEducation, deleteEducation } from "./educations";
+export { fetchEducations, createEducation, updateEducation, deleteEducation } from "./educations";

@@ -1,6 +1,6 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
-import { fetchAllPaged, fetchPaged } from "@/api/common/fetchAllPaged";
+import { fetchAllPaged } from "@/api/common/fetchAllPaged";
 import type { Task, TaskPlaintext } from "@/types/taskmanager";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
@@ -41,28 +41,6 @@ export async function fetchTasks(userId: string): Promise<Task[]> {
   if (rows.length === 0) return [];
 
   return hydrateTasks(rows);
-}
-
-/**
- * Fetch one page of tasks (for incremental "Load more" list views).
- * `from` is the 0-based offset of the first row; returns whether more rows
- * remain after this page.
- */
-export async function fetchTasksPage(
-  userId: string,
-  from: number,
-  pageSize: number
-): Promise<{ rows: Task[]; hasMore: boolean }> {
-  const supabase = createClient();
-  try {
-    const page = await fetchPaged<TaskRow>(supabase, "tasks", userId, SELECT_COLUMNS, {
-      from,
-      pageSize,
-    });
-    return { rows: await hydrateTasks(page.rows), hasMore: page.hasMore };
-  } catch {
-    throw new Error(`Failed to fetch tasks.`);
-  }
 }
 
 /**

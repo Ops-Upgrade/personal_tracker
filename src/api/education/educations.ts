@@ -1,6 +1,6 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
-import { fetchAllPaged, fetchPaged } from "@/api/common/fetchAllPaged";
+import { fetchAllPaged } from "@/api/common/fetchAllPaged";
 import type { Education, EducationPlaintext } from "@/types/education";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
@@ -45,28 +45,6 @@ export async function fetchEducations(userId: string): Promise<Education[]> {
   if (rows.length === 0) return [];
 
   return hydrateEducations(rows);
-}
-
-/**
- * Fetch one page of educations (for incremental "Load more" list views).
- * `from` is the 0-based offset of the first row; returns whether more rows
- * remain after this page.
- */
-export async function fetchEducationsPage(
-  userId: string,
-  from: number,
-  pageSize: number
-): Promise<{ rows: Education[]; hasMore: boolean }> {
-  const supabase = createClient();
-  try {
-    const page = await fetchPaged<EducationRow>(supabase, "educations", userId, SELECT_COLUMNS, {
-      from,
-      pageSize,
-    });
-    return { rows: await hydrateEducations(page.rows), hasMore: page.hasMore };
-  } catch {
-    throw new Error("Failed to fetch educations.");
-  }
 }
 
 /**
