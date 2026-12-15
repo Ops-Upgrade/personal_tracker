@@ -57,6 +57,7 @@ import {
   deleteFile,
 } from "@/api/common/encryptedFileStorage";
 import { useSelection } from "@/hooks/useSelection";
+import { logError } from "@/lib/logger";
 import type { Document, DocumentPlaintext } from "@/types/document";
 import type { VaultRecordItem } from "@/types/vault";
 
@@ -410,6 +411,7 @@ function GenericDocStore<T extends { id: string }>({
         }
         setUserId(session.user.id);
       } catch (err) {
+        logError("storePage.auth", err);
         setError(err instanceof Error ? err.message : "Failed to authenticate");
       } finally {
         setIsLoading(false);
@@ -431,7 +433,10 @@ function GenericDocStore<T extends { id: string }>({
           setParentRecords(adapter.deriveParentRecords(rows));
         }
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load data");
+        if (!cancelled) {
+          logError("storePage.load", err);
+          setError(err instanceof Error ? err.message : "Failed to load data");
+        }
       }
     };
     load();
@@ -495,6 +500,7 @@ function GenericDocStore<T extends { id: string }>({
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err) {
+      logError("storePage.download", err);
       alert("Failed to download: " + (err instanceof Error ? err.message : "Unknown error"));
     }
   };
@@ -524,11 +530,16 @@ function GenericDocStore<T extends { id: string }>({
         await adapter.unlinkFromParent(userId, d.id, d.linked_id);
       }
       if (d.file_name) {
-        try { await deleteFile(userId, d.file_name); } catch { /* best-effort */ }
+        try {
+          await deleteFile(userId, d.file_name);
+        } catch (err) {
+          logError("storePage.deleteFile", err); // best-effort R2 cleanup
+        }
       }
       await deleteDocument(d.id);
       await refreshAll();
     } catch (err) {
+      logError("storePage.deleteDocument", err);
       alert("Failed to delete document: " + (err instanceof Error ? err.message : "Unknown error"));
     }
   };
@@ -555,6 +566,7 @@ function GenericDocStore<T extends { id: string }>({
       await updateDocument(userId, docId, { ...d, label: newName, updated_at: new Date().toISOString() } as DocumentPlaintext);
       await refreshAll();
     } catch (err) {
+      logError("storePage.rename", err);
       alert("Failed to rename: " + (err instanceof Error ? err.message : "Unknown error"));
     }
   };
@@ -587,6 +599,7 @@ function GenericDocStore<T extends { id: string }>({
       await refreshAll();
       clearSelection();
     } catch (err) {
+      logError("storePage.bulkRename", err);
       alert("Failed to bulk rename: " + (err instanceof Error ? err.message : "Unknown error"));
     } finally {
       setBulkProcessing(false); setShowBulkRename(false); setBulkRenameBase("");
@@ -599,16 +612,27 @@ function GenericDocStore<T extends { id: string }>({
     try {
       for (const d of bulkSelectedDocs) {
         if (cascade && d.linked_id && adapter.deleteParent) {
-          try { await adapter.deleteParent(userId, d.linked_id); } catch { /* best-effort */ }
+          try {
+            await adapter.deleteParent(userId, d.linked_id);
+          } catch (err) {
+            logError("storePage.bulkDeleteParent", err); // best-effort
+          }
         } else if (!cascade && d.linked_id && adapter.unlinkFromParent) {
           await adapter.unlinkFromParent(userId, d.id, d.linked_id);
         }
-        if (d.file_name) { try { await deleteFile(userId, d.file_name); } catch { /* best-effort */ } }
+        if (d.file_name) {
+          try {
+            await deleteFile(userId, d.file_name);
+          } catch (err) {
+            logError("storePage.bulkDeleteFile", err); // best-effort R2 cleanup
+          }
+        }
         await deleteDocument(d.id);
       }
       await refreshAll();
       clearSelection();
     } catch (err) {
+      logError("storePage.bulkDelete", err);
       alert("Failed to bulk delete: " + (err instanceof Error ? err.message : "Unknown error"));
     } finally {
       setBulkProcessing(false); setShowBulkDelete(false);
@@ -626,6 +650,7 @@ function GenericDocStore<T extends { id: string }>({
         setShowBulkLink(false);
       }
     } catch (err) {
+      logError("storePage.bulkLink", err);
       alert("Failed to bulk link: " + (err instanceof Error ? err.message : "Unknown error"));
     } finally {
       setBulkProcessing(false);
@@ -921,6 +946,7 @@ function GenericDocStore<T extends { id: string }>({
                 await adapter.unlinkFromParent(userId, id, parentId);
                 await refreshAll();
               } catch (err) {
+                logError("storePage.unlink", err);
                 alert("Failed to unlink: " + (err instanceof Error ? err.message : "Unknown error"));
               }
             }
@@ -1097,9 +1123,15 @@ function GenericRecordStore<T extends { id: string }>({
   // Auth
   useEffect(() => {
     const init = async () => {
-      const session = await getSession();
-      if (session?.user?.id) setUserId(session.user.id);
-      setIsLoading(false);
+      try {
+        const session = await getSession();
+        if (session?.user?.id) setUserId(session.user.id);
+      } catch (err) {
+        logError("storePage.auth", err);
+        setError(err instanceof Error ? err.message : "Failed to authenticate");
+      } finally {
+        setIsLoading(false);
+      }
     };
     init();
   }, []);
@@ -1117,7 +1149,10 @@ function GenericRecordStore<T extends { id: string }>({
           setPageTitle(res.pageTitle ?? null);
         }
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load data");
+        if (!cancelled) {
+          logError("storePage.load", err);
+          setError(err instanceof Error ? err.message : "Failed to load data");
+        }
       }
     };
     load();
@@ -1132,6 +1167,7 @@ function GenericRecordStore<T extends { id: string }>({
       setDocuments(res.documents ?? []);
       setPageTitle(res.pageTitle ?? null);
     } catch (err) {
+      logError("storePage.reload", err);
       setError(err instanceof Error ? err.message : "Failed to load data");
     }
   }, [userId, adapter, scope]);

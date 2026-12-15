@@ -2,6 +2,7 @@ import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
 import { getAuthenticatedUserId } from "@/app/api/storage/_helpers/auth";
 import { TMDB_HEADERS } from "../_helpers/headers";
 import { fetchTmdb } from "@/lib/tmdb/fetchTmdb";
+import { logError } from "@/lib/logger";
 
 const TMDB_BASE = "https://api.themoviedb.org/3";
 
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
     });
 
     if (tmdbResult.kind !== "ok") {
-      console.error("TMDB season error:", tmdbResult.error);
+      logError("api.tmdb.season", tmdbResult.error);
       return apiNoStoreJson(
         {
           error: tmdbResult.error,
@@ -76,7 +77,7 @@ export async function POST(request: Request) {
 
     return apiNoStoreJson(seasonDetails);
   } catch (err) {
-    console.error("TMDB season proxy error:", err);
+    logError("api.tmdb.season", err);
     return apiNoStoreJson(
       { error: "Internal server error", transient: false },
       { status: 500 },

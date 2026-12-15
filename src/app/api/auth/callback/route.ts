@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient as createClient } from "@ops-upgrade/auth-core";
 import { DEFAULT_AUTHENTICATED_ROUTE, AUTH_ROUTE } from "@/routes/config";
+import { logError } from "@/lib/logger";
 
 /**
  * Auth callback route handler.
@@ -21,6 +22,10 @@ export async function GET(request: NextRequest) {
       redirectResponse.headers.set("Cache-Control", "no-store");
       return redirectResponse;
     }
+
+    // Logged server-side; the redirect target stays identical. Never log
+    // the code — it is a live session-granting secret.
+    logError("api.auth.callback", error);
   }
 
   // If code exchange fails, redirect to login with error

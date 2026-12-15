@@ -2,6 +2,7 @@ import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
 import { getAuthenticatedUserId } from "@/app/api/storage/_helpers/auth";
 import { TMDB_HEADERS } from "../_helpers/headers";
 import { fetchTmdb } from "@/lib/tmdb/fetchTmdb";
+import { logError } from "@/lib/logger";
 
 const TMDB_BASE = "https://api.themoviedb.org/3";
 
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
     } as RequestInit);
 
     if (tmdbResult.kind !== "ok") {
-      console.error("TMDB details error:", tmdbResult.error);
+      logError("api.tmdb.details", tmdbResult.error);
       return apiNoStoreJson(
         {
           error: tmdbResult.error,
@@ -150,7 +151,7 @@ export async function POST(request: Request) {
 
     return apiNoStoreJson(details);
   } catch (err) {
-    console.error("TMDB details proxy error:", err);
+    logError("api.tmdb.details", err);
     return apiNoStoreJson(
       { error: "Internal server error", transient: false },
       { status: 500 },

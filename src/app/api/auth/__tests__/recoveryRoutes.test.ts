@@ -30,6 +30,8 @@ const { state, adminClient, limitMock, consumedStoreMock } = vi.hoisted(() => {
     authError: null as { message: string } | null,
     blocked: false,
     consumedKeys: new Set<string>(),
+    /** Per-update results, consumed in order (null = success). Empty = always success. */
+    updateErrors: [] as Array<{ message: string } | null>,
   };
 
   const builder: Record<string, unknown> = {};
@@ -48,8 +50,11 @@ const { state, adminClient, limitMock, consumedStoreMock } = vi.hoisted(() => {
   // `createAdminClient()` is called synchronously (never awaited), so the
   // admin builder may safely be thenable — the update chain ends with a
   // bare `await builder`.
-  builder.then = (resolve: (v: unknown) => void) =>
-    Promise.resolve({ data: null, error: null }).then(resolve);
+  builder.then = (resolve: (v: unknown) => void) => {
+    const next =
+      state.updateErrors.length > 0 ? state.updateErrors.shift()! : null;
+    return Promise.resolve({ data: null, error: next }).then(resolve);
+  };
 
   const adminClient = {
     from: vi.fn(() => builder),
@@ -118,6 +123,8 @@ function post(route: string, body: unknown, headers?: Record<string, string>) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("SUPABASE_SECRET_KEY", "test-secret-for-reset-tokens");
+  // Capture (and silence) the structured server logs — logging tests parse them.
+  vi.spyOn(console, "error").mockImplementation(() => {});
   state.keyRow = null;
   state.lookupError = null;
   state.updates = [];
@@ -125,10 +132,12 @@ beforeEach(() => {
   state.authError = null;
   state.blocked = false;
   state.consumedKeys.clear();
+  state.updateErrors = [];
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe("reset-password enumeration parity", () => {
@@ -267,6 +276,34 @@ describe("reset-password enumeration parity", () => {
       error: "Too many requests. Please try again later.",
     });
   });
+
+  it("returns a uniform 500 when the Upstash limiter is unreachable", async () => {
+    limitMock.mockRejectedValueOnce(new Error("upstash down"));
+
+    const res = await resetPasswordPOST(post("/api/auth/reset-password", baseBody));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: RESET_GENERIC });
+    // Failed before any DB or auth work.
+    expect(adminClient.from).not.toHaveBeenCalled();
+  });
+
+  it("still completes when the consumed-token store errors (auth-core fails open)", async () => {
+    // consumeResetToken catches store errors internally and fails open —
+    // the route must not crash on an Upstash outage.
+    const original = consumedStoreMock.addConsumed;
+    consumedStoreMock.addConsumed = async () => {
+      throw new Error("upstash down");
+    };
+    try {
+      const body = { ...baseBody, reset_token: generateResetToken("user-real") };
+      state.keyRow = { user_id: "user-real" };
+      const res = await resetPasswordPOST(post("/api/auth/reset-password", body));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ success: true });
+    } finally {
+      consumedStoreMock.addConsumed = original;
+    }
+  });
 });
 
 describe("recovery-data enumeration parity", () => {
@@ -360,5 +397,129 @@ describe("recovery-data enumeration parity", () => {
     expect(await res.json()).toEqual({
       error: "Too many requests. Please try again later.",
     });
+  });
+});
+
+// ── Issue #105: structured failure logging without breaking parity ──
+
+function loggedEntries(): Array<Record<string, unknown>> {
+  return vi
+    .mocked(console.error)
+    .mock.calls.flat()
+    .map((arg) => JSON.parse(String(arg)) as Record<string, unknown>);
+}
+
+describe("recovery-route failure logging (issue #105)", () => {
+  const baseBody = {
+    email: "user@example.com",
+    reset_token: "irrelevant",
+    new_password: "new-password",
+    new_salt: "s",
+    new_iv: "i",
+    new_wrapped_dek: "w",
+  };
+
+  it("logs the user_keys lookup failure on reset-password without breaking parity", async () => {
+    const body = { ...baseBody, reset_token: generateResetToken("user-real") };
+    state.lookupError = { message: "db unreachable" };
+
+    const res = await resetPasswordPOST(post("/api/auth/reset-password", body));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: RESET_GENERIC });
+
+    const entries = loggedEntries();
+    expect(
+      entries.some(
+        (e) =>
+          e.scope === "api.auth.reset-password.lookup" &&
+          (e.error as Record<string, unknown>).message === "db unreachable",
+      ),
+    ).toBe(true);
+  });
+
+  it("logs the key-material update failure without breaking parity", async () => {
+    const body = { ...baseBody, reset_token: generateResetToken("user-real") };
+    state.keyRow = { user_id: "user-real" };
+    state.updateErrors = [{ message: "key write failed" }];
+
+    const res = await resetPasswordPOST(post("/api/auth/reset-password", body));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: RESET_GENERIC });
+
+    const entries = loggedEntries();
+    const keyLog = entries.find(
+      (e) => e.scope === "api.auth.reset-password.key-update",
+    );
+    expect(keyLog).toBeDefined();
+    expect((keyLog?.error as Record<string, unknown>).message).toBe(
+      "key write failed",
+    );
+    expect((keyLog?.meta as Record<string, unknown>).userId).toBe("user-real");
+  });
+
+  it("logs a rollback failure at high visibility without breaking parity", async () => {
+    const body = { ...baseBody, reset_token: generateResetToken("user-real") };
+    state.keyRow = {
+      user_id: "user-real",
+      salt: "old-salt",
+      iv: "old-iv",
+      wrapped_dek: "old-wrapped",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    state.authError = { message: "auth rejected the new password" };
+    // First update (new key material) succeeds; the rollback update fails.
+    state.updateErrors = [null, { message: "rollback db down" }];
+
+    const res = await resetPasswordPOST(post("/api/auth/reset-password", body));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: RESET_GENERIC });
+    // Both writes still happened, in order.
+    expect(state.updates).toHaveLength(2);
+
+    const entries = loggedEntries();
+    expect(
+      entries.some((e) => e.scope === "api.auth.reset-password.auth-update"),
+    ).toBe(true);
+    const rollbackLog = entries.find(
+      (e) => e.scope === "api.auth.reset-password.rollback",
+    );
+    expect(rollbackLog).toBeDefined();
+    expect((rollbackLog?.error as Record<string, unknown>).message).toBe(
+      "rollback db down",
+    );
+    expect((rollbackLog?.meta as Record<string, unknown>).userId).toBe(
+      "user-real",
+    );
+    // The rollback log must never carry the old key material.
+    expect(JSON.stringify(rollbackLog)).not.toContain("old-wrapped");
+    expect(JSON.stringify(rollbackLog)).not.toContain("old-salt");
+    expect(JSON.stringify(rollbackLog)).not.toContain("old-iv");
+  });
+
+  it("logs the user_keys lookup failure on recovery-data while still serving dummy data", async () => {
+    state.lookupError = { message: "db unreachable" };
+
+    const res = await recoveryDataPOST(
+      post("/api/auth/recovery-data", { email: "ghost@example.com" })
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(Object.keys(body).sort()).toEqual(
+      ["recovery_salt", "recovery_iv", "recovery_wrapped_dek", "reset_token"].sort()
+    );
+
+    const entries = loggedEntries();
+    expect(
+      entries.some(
+        (e) =>
+          e.scope === "api.auth.recovery-data.lookup" &&
+          (e.error as Record<string, unknown>).message === "db unreachable",
+      ),
+    ).toBe(true);
+    // The logged entry never contains the probed email.
+    const lookupLog = JSON.stringify(
+      entries.find((e) => e.scope === "api.auth.recovery-data.lookup"),
+    );
+    expect(lookupLog).not.toContain("ghost@example.com");
   });
 });

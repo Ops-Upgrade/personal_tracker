@@ -2,6 +2,7 @@ import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
 import { getAuthenticatedUserId } from "@/app/api/storage/_helpers/auth";
 import { TMDB_HEADERS } from "../_helpers/headers";
 import { fetchTmdb } from "@/lib/tmdb/fetchTmdb";
+import { logError } from "@/lib/logger";
 import type { DiscoverFilters } from "@/types/media";
 import {
   DISCOVER_GENRE_IDS,
@@ -321,7 +322,7 @@ export async function POST(request: Request) {
       total_pages: totalPages,
     });
   } catch (err) {
-    console.error("TMDB discover proxy error:", err);
+    logError("api.tmdb.discover", err);
     const transient =
       typeof err === "object" && err !== null && "transient" in err
         ? !!(err as { transient: boolean }).transient

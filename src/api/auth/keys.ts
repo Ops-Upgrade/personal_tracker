@@ -1,4 +1,5 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
+import { logError } from "@/lib/logger";
 
 export interface UserKeysRow {
   salt: string;
@@ -20,7 +21,10 @@ export async function fetchUserKeys(
     .eq("user_id", userId)
     .maybeSingle();
 
-  if (error) throw new Error("Failed to fetch user keys.");
+  if (error) {
+    logError("keys.fetchUserKeys", error);
+    throw new Error("Failed to fetch user keys.");
+  }
   return data;
 }
 
@@ -59,12 +63,14 @@ export async function insertUserKeys(
   // so the "first login" assumption was wrong. Failing here is what protects
   // the existing DEK.
   if (error.code === "23505") {
+    logError("keys.insertUserKeys", error);
     throw new Error(
       "Encryption keys already exist for this account but could not be read. " +
         "Refusing to overwrite them. Please sign in again."
     );
   }
 
+  logError("keys.insertUserKeys", error);
   throw new Error("Failed to insert user keys.");
 }
 
@@ -97,7 +103,10 @@ export async function upsertUserKeys(
     { onConflict: "user_id" }
   );
 
-  if (error) throw new Error("Failed to update user keys.");
+  if (error) {
+    logError("keys.upsertUserKeys", error);
+    throw new Error("Failed to update user keys.");
+  }
 }
 
 /**
@@ -112,7 +121,10 @@ export async function hasRecoveryKey(userId: string): Promise<boolean> {
     .eq("user_id", userId)
     .maybeSingle();
 
-  if (error) throw new Error("Failed to check recovery key status.");
+  if (error) {
+    logError("keys.hasRecoveryKey", error);
+    throw new Error("Failed to check recovery key status.");
+  }
   return data?.recovery_wrapped_dek != null;
 }
 
@@ -137,5 +149,8 @@ export async function upsertRecoveryKey(
     })
     .eq("user_id", userId);
 
-  if (error) throw new Error("Failed to save recovery key.");
+  if (error) {
+    logError("keys.upsertRecoveryKey", error);
+    throw new Error("Failed to save recovery key.");
+  }
 }

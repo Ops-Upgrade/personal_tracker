@@ -1,8 +1,8 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listCollections, updateCollection } from "@/api/media/collections";
 import { listMedia } from "@/api/media/media";
-import { fetchMedicalRecords } from "@/api/medical/records";
+import { fetchMedicalRecords, fetchMedicalRecordsPage } from "@/api/medical/records";
 import { fetchNotes } from "@/api/taskmanager/notes";
 import { fetchTasks } from "@/api/taskmanager/tasks";
 import { fetchVaultEntries } from "@/api/vault/vaultEntries";
@@ -102,6 +102,12 @@ vi.mock("@ops-upgrade/auth-core", () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   state.error = null;
+  // Capture (and silence) the structured logs; the logging assertions parse them.
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 type Call = (userId: string) => Promise<unknown>;
@@ -161,4 +167,59 @@ describe("error opacity — no raw supabase detail reaches the caller", () => {
       expect(message.length).toBeGreaterThan(0);
     });
   }
+});
+
+// ── Issue #105: the raw detail reaches logError, the caller never sees it ──
+
+describe("error logging — { code, message } reach logError, thrown errors stay opaque", () => {
+  function loggedEntries(): Array<Record<string, unknown>> {
+    return vi
+      .mocked(console.error)
+      .mock.calls.flat()
+      .map((arg) => JSON.parse(String(arg)) as Record<string, unknown>);
+  }
+
+  it("logs the supabase { code, message } for fetchTasks while throwing an opaque Error", async () => {
+    state.error = { message: SENTINEL, code: "XX000" };
+
+    const caught = await rejectionOf((u) => fetchTasks(u));
+
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toBe("Failed to fetch tasks.");
+    expect((caught as Error).message).not.toContain(SENTINEL);
+
+    const entry = loggedEntries().find((e) => e.scope === "tasks.fetchTasks");
+    expect(entry).toBeDefined();
+    expect((entry?.error as Record<string, unknown>).code).toBe("XX000");
+    expect((entry?.error as Record<string, unknown>).message).toBe(SENTINEL);
+  });
+
+  it("logs the supabase { code, message } for listMedia while throwing an opaque Error", async () => {
+    state.error = { message: SENTINEL, code: "XX000" };
+
+    const caught = await rejectionOf((u) => listMedia(u));
+
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).not.toContain(SENTINEL);
+
+    const entry = loggedEntries().find((e) => e.scope === "media.listMedia");
+    expect(entry).toBeDefined();
+    expect((entry?.error as Record<string, unknown>).code).toBe("XX000");
+    expect((entry?.error as Record<string, unknown>).message).toBe(SENTINEL);
+  });
+
+  it("logs fetchPaged errors instead of discarding them (fetchMedicalRecordsPage)", async () => {
+    state.error = { message: SENTINEL, code: "XX000" };
+
+    const caught = await rejectionOf((u) => fetchMedicalRecordsPage(u, 0, 500));
+
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).not.toContain(SENTINEL);
+
+    const entry = loggedEntries().find(
+      (e) => e.scope === "records.fetchMedicalRecordsPage",
+    );
+    expect(entry).toBeDefined();
+    expect((entry?.error as Record<string, unknown>).message).toBe(SENTINEL);
+  });
 });

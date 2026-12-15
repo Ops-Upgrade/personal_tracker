@@ -1,5 +1,6 @@
 import { coreSignOut, createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { bootstrapCrypto, clearDEK, rewrapDEK } from "@/lib/crypto";
+import { logError } from "@/lib/logger";
 import type { AuthResult } from "@/types";
 
 /**
@@ -100,7 +101,9 @@ export async function changePassword(
   // Step 1: Re-wrap DEK to new password material.
   try {
     await rewrapDEK(userId, oldPassword, newPassword, userEmail);
-  } catch {
+  } catch (err) {
+    // Never log the passwords or the user's email.
+    logError("auth.changePassword", err);
     return {
       success: false,
       error: "Failed to re-encrypt keys. Password not changed.",
@@ -112,13 +115,15 @@ export async function changePassword(
 
   if (error) {
     // Best-effort rollback so wrapped DEK remains aligned with auth password.
+    logError("auth.changePassword", error);
     try {
       await rewrapDEK(userId, newPassword, oldPassword, userEmail);
       return {
         success: false,
         error: "Password update failed. Crypto key changes were rolled back.",
       };
-    } catch {
+    } catch (rollbackErr) {
+      logError("auth.changePassword.rollback", rollbackErr);
       return {
         success: false,
         error: "Password update failed and automatic key rollback also failed. Please contact support immediately.",

@@ -1,6 +1,7 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
 import { fetchAllPaged } from "@/api/common/fetchAllPaged";
+import { logError } from "@/lib/logger";
 import type { Media, MediaPlaintext, EpisodeTracking, SeasonTracking } from "@/types/media";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
@@ -47,7 +48,8 @@ export async function listMedia(userId: string): Promise<Media[]> {
   let rows: MediaRow[];
   try {
     rows = await fetchAllPaged<MediaRow>(supabase, "media", userId, SELECT_COLUMNS);
-  } catch {
+  } catch (err) {
+    logError("media.listMedia", err);
     throw new Error(`Failed to fetch media.`);
   }
   if (rows.length === 0) {
@@ -123,7 +125,8 @@ export async function cleanupDuplicateMedia(userId: string): Promise<number> {
   let rows: MediaRow[];
   try {
     rows = await fetchAllPaged<MediaRow>(supabase, "media", userId, SELECT_COLUMNS);
-  } catch {
+  } catch (err) {
+    logError("media.cleanupDuplicateMedia", err);
     throw new Error(`Failed to fetch media for cleanup.`);
   }
   if (rows.length <= 1) return 0;
@@ -182,7 +185,10 @@ export async function createMedia(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to create media.`);
+  if (error) {
+    logError("media.createMedia", error);
+    throw new Error(`Failed to create media.`);
+  }
 
   const created: Media = { id: data.id, created_at: data.created_at, ...input };
 
@@ -212,6 +218,7 @@ export async function updateMedia(
     .single();
 
   if (fetchErr || !current) {
+    logError("media.updateMedia", fetchErr);
     throw new Error(`Failed to fetch media for update.`);
   }
 
@@ -227,7 +234,10 @@ export async function updateMedia(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to update media.`);
+  if (error) {
+    logError("media.updateMedia", error);
+    throw new Error(`Failed to update media.`);
+  }
 
   const updated: Media = { id: data.id, created_at: data.created_at, ...merged };
 
@@ -247,7 +257,10 @@ export async function deleteMedia(id: string): Promise<void> {
   const supabase = createClient();
   const { error } = await supabase.from("media").delete().eq("id", id);
 
-  if (error) throw new Error(`Failed to delete media.`);
+  if (error) {
+    logError("media.deleteMedia", error);
+    throw new Error(`Failed to delete media.`);
+  }
 
   // Maintain cache — remove deleted entry
   if (cachedMedia !== null) {

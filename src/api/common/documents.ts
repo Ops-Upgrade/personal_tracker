@@ -1,6 +1,7 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
 import { fetchAllPaged } from "@/api/common/fetchAllPaged";
+import { logError } from "@/lib/logger";
 import type { Document, DocumentPlaintext } from "@/types/document";
 import { getUniqueFileName } from "@/lib/viewHelpers";
 
@@ -47,7 +48,8 @@ export async function fetchDocuments(userId: string): Promise<Document[]> {
   let rows: DocumentRow[];
   try {
     rows = await fetchAllPaged<DocumentRow>(supabase, "documents", userId, SELECT_COLUMNS);
-  } catch {
+  } catch (err) {
+    logError("documents.fetchDocuments", err);
     throw new Error("Failed to fetch documents.");
   }
   if (rows.length === 0) {
@@ -112,7 +114,10 @@ export async function createDocument(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error("Failed to create document.");
+  if (error) {
+    logError("documents.createDocument", error);
+    throw new Error("Failed to create document.");
+  }
 
   const created: Document = { id: data.id, created_at: data.created_at, ...deduplicated };
 
@@ -154,7 +159,10 @@ export async function updateDocument(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error("Failed to update document.");
+  if (error) {
+    logError("documents.updateDocument", error);
+    throw new Error("Failed to update document.");
+  }
 
   const updated: Document = { id: data.id, created_at: data.created_at, ...deduplicated };
 
@@ -176,7 +184,10 @@ export async function deleteDocument(documentId: string): Promise<void> {
   const supabase = createClient();
   const { error } = await supabase.from("documents").delete().eq("id", documentId);
 
-  if (error) throw new Error("Failed to delete document.");
+  if (error) {
+    logError("documents.deleteDocument", error);
+    throw new Error("Failed to delete document.");
+  }
 
   // Maintain cache — remove deleted entry
   if (cachedDocuments !== null) {

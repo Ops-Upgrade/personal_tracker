@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { getSession } from "@/api/auth";
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { getServerDateIST, parseISTDate } from "@/api/serverDate";
+import { logError } from "@/lib/logger";
 
 export interface UseAuthBootstrapOptions {
   loadData: (userId: string) => Promise<void>;
@@ -42,6 +43,7 @@ export function useAuthBootstrap({
       try {
         await loadData(uid);
       } catch (err) {
+        logError("authBootstrap.refreshData", err);
         setError(err instanceof Error ? err.message : "Failed to load data.");
       } finally {
         setIsLoading(false);
@@ -94,6 +96,7 @@ export function useAuthBootstrap({
         await refreshData(uid);
       } catch (err) {
         if (cancelled) return;
+        logError("authBootstrap.bootstrap", err);
         setError(err instanceof Error ? err.message : "Failed to bootstrap.");
       } finally {
         if (!cancelled) setIsLoading(false);

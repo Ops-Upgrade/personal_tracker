@@ -1,4 +1,5 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
+import { logError } from "@/lib/logger";
 
 /**
  * Cheap freshness probe for the local search index (D2-3).
@@ -26,7 +27,10 @@ export async function fetchTableWatermark(
     .order("created_at", { ascending: false })
     .limit(1);
 
-  if (error) throw new Error("Failed to probe search index freshness.");
+  if (error) {
+    logError("tableWatermark.fetchTableWatermark", error);
+    throw new Error("Failed to probe search index freshness.");
+  }
 
   const latestCreatedAt =
     (data?.[0] as { created_at?: string } | undefined)?.created_at ?? "";

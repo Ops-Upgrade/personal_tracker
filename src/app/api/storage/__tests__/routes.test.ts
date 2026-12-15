@@ -91,6 +91,8 @@ const HANDLERS = [
 beforeEach(() => {
   vi.clearAllMocks();
   mockAuth(USER_ID);
+  // Silence the structured server logs; failure-path tests assert on them.
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 // ── Shared preamble: auth + body parsing ──
@@ -344,5 +346,100 @@ describe("POST /api/storage/delete", () => {
     await deletePOST(jsonRequest({ fileName: "../../passwd.enc" }));
     expect(sendMock).not.toHaveBeenCalled();
     expect(DeleteObjectCommand).not.toHaveBeenCalled();
+  });
+});
+
+// ── R2 failure paths (issue #105) ──
+
+describe("R2 failure paths — opaque 500 + referenceId", () => {
+  function loggedJson(): Array<Record<string, unknown>> {
+    return vi
+      .mocked(console.error)
+      .mock.calls.flat()
+      .map((arg) => JSON.parse(String(arg)) as Record<string, unknown>);
+  }
+
+  it("returns an opaque 500 with a referenceId when presigning fails (upload)", async () => {
+    vi.mocked(getSignedUrl).mockRejectedValueOnce(new Error("presign exploded: raw internal detail"));
+
+    const res = await uploadPOST(jsonRequest({ fileName: VALID_FILE }));
+
+    expect(res.status).toBe(500);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const body = await res.json();
+    expect(body).toEqual({
+      error: "Storage request failed.",
+      referenceId: expect.stringMatching(/^[0-9a-f]{12}$/),
+    });
+    // No internal detail leaks into the response.
+    expect(JSON.stringify(body)).not.toContain("presign exploded");
+    // The server log carries the scope + the referenceId from the response.
+    const logs = loggedJson();
+    expect(
+      logs.some(
+        (entry) =>
+          entry.scope === "api.storage.upload" &&
+          entry.referenceId === body.referenceId,
+      ),
+    ).toBe(true);
+  });
+
+  it("returns an opaque 500 with a referenceId when presigning fails (download)", async () => {
+    vi.mocked(getSignedUrl).mockRejectedValueOnce(new Error("presign exploded: raw internal detail"));
+
+    const res = await downloadPOST(jsonRequest({ fileName: VALID_FILE }));
+
+    expect(res.status).toBe(500);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const body = await res.json();
+    expect(body).toEqual({
+      error: "Storage request failed.",
+      referenceId: expect.stringMatching(/^[0-9a-f]{12}$/),
+    });
+    expect(JSON.stringify(body)).not.toContain("presign exploded");
+    const logs = loggedJson();
+    expect(
+      logs.some(
+        (entry) =>
+          entry.scope === "api.storage.download" &&
+          entry.referenceId === body.referenceId,
+      ),
+    ).toBe(true);
+  });
+
+  it("returns an opaque 500 with a referenceId when the R2 delete fails", async () => {
+    sendMock.mockRejectedValueOnce(new Error("R2 network exploded: raw internal detail"));
+
+    const res = await deletePOST(jsonRequest({ fileName: VALID_FILE }));
+
+    expect(res.status).toBe(500);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const body = await res.json();
+    expect(body).toEqual({
+      error: "Storage request failed.",
+      referenceId: expect.stringMatching(/^[0-9a-f]{12}$/),
+    });
+    expect(JSON.stringify(body)).not.toContain("R2 network exploded");
+    const logs = loggedJson();
+    expect(
+      logs.some(
+        (entry) =>
+          entry.scope === "api.storage.delete" &&
+          entry.referenceId === body.referenceId,
+      ),
+    ).toBe(true);
+  });
+
+  it("logs only safe meta (userId + fileName), never the presigned URL", async () => {
+    vi.mocked(getSignedUrl).mockRejectedValueOnce(new Error("boom"));
+
+    await uploadPOST(jsonRequest({ fileName: VALID_FILE }));
+
+    const raw = vi.mocked(console.error).mock.calls.flat().map(String).join("\n");
+    const logs = loggedJson();
+    const uploadLog = logs.find((entry) => entry.scope === "api.storage.upload");
+    expect(uploadLog?.meta).toEqual({ userId: USER_ID, fileName: VALID_FILE });
+    expect(raw).not.toContain("r2.example.com");
+    expect(raw).not.toContain("X-Amz-");
   });
 });

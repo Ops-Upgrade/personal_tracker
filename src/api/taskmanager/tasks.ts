@@ -1,6 +1,7 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
 import { fetchAllPaged } from "@/api/common/fetchAllPaged";
+import { logError } from "@/lib/logger";
 import type { Task, TaskPlaintext } from "@/types/taskmanager";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
@@ -35,7 +36,8 @@ export async function fetchTasks(userId: string): Promise<Task[]> {
   let rows: TaskRow[];
   try {
     rows = await fetchAllPaged<TaskRow>(supabase, "tasks", userId, SELECT_COLUMNS);
-  } catch {
+  } catch (err) {
+    logError("tasks.fetchTasks", err);
     throw new Error(`Failed to fetch tasks.`);
   }
   if (rows.length === 0) return [];
@@ -65,7 +67,10 @@ export async function createTask(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to create task.`);
+  if (error) {
+    logError("tasks.createTask", error);
+    throw new Error(`Failed to create task.`);
+  }
 
   return { id: data.id, created_at: data.created_at, ...plaintext };
 }
@@ -93,7 +98,10 @@ export async function updateTask(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to update task.`);
+  if (error) {
+    logError("tasks.updateTask", error);
+    throw new Error(`Failed to update task.`);
+  }
 
   return { id: data.id, created_at: data.created_at, ...plaintext };
 }
@@ -105,5 +113,8 @@ export async function deleteTask(taskId: string): Promise<void> {
   const supabase = createClient();
   const { error } = await supabase.from("tasks").delete().eq("id", taskId);
 
-  if (error) throw new Error(`Failed to delete task.`);
+  if (error) {
+    logError("tasks.deleteTask", error);
+    throw new Error(`Failed to delete task.`);
+  }
 }

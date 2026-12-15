@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { logError } from "@/lib/logger";
 
 /**
  * Root-level error boundary for personal_tracker.
@@ -10,7 +11,9 @@ import { useEffect } from "react";
  * Component and must include its own <html> and <body> tags because
  * the root layout may have failed to render.
  *
- * Renders a safe, opaque message — never exposes the raw error.
+ * Renders a safe, opaque message — never exposes the raw error. The
+ * server-generated digest is shown subtly for correlation with server
+ * logs; logError is silent in the production browser console.
  */
 export default function GlobalError({
   error,
@@ -20,9 +23,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    if (error.digest) {
-      console.error("Global error digest:", error.digest);
-    }
+    logError("app.globalError", error, { digest: error.digest });
   }, [error]);
 
   return (
@@ -47,6 +48,11 @@ export default function GlobalError({
           <p style={{ fontSize: "0.875rem", color: "#71717a", margin: 0 }}>
             An unexpected error occurred. Please refresh the page.
           </p>
+          {error.digest && (
+            <p style={{ fontSize: "0.75rem", color: "#a1a1aa", margin: 0 }}>
+              Ref: {error.digest}
+            </p>
+          )}
           <button
             onClick={reset}
             style={{

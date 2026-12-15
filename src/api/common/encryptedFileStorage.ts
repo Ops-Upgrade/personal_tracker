@@ -1,5 +1,6 @@
 import { encryptBlob, decryptBlob } from "@/lib/crypto";
 import { MAX_FILE_SIZE, ALLOWED_TYPES } from "@/lib/fileConstants";
+import { logError } from "@/lib/logger";
 
 /** R2 folder prefix — also the first component of the file AAD binding. */
 const FOLDER = "documents";
@@ -43,6 +44,12 @@ export async function uploadFile(userId: string, file: File): Promise<EncryptedF
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: "Unknown error" }));
+    // Log { status, statusText, fileName } only — never the presigned URL.
+    logError("storage.upload", new Error(err.error || res.statusText), {
+      status: res.status,
+      statusText: res.statusText,
+      fileName,
+    });
     throw new Error("Failed to get upload URL: " + (err.error || res.statusText));
   }
 
@@ -56,6 +63,11 @@ export async function uploadFile(userId: string, file: File): Promise<EncryptedF
   });
 
   if (!uploadRes.ok) {
+    logError("storage.upload", new Error(uploadRes.statusText), {
+      status: uploadRes.status,
+      statusText: uploadRes.statusText,
+      fileName,
+    });
     throw new Error("Failed to upload file to storage: " + uploadRes.statusText);
   }
 
@@ -80,6 +92,11 @@ export async function downloadFile(
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: "Unknown error" }));
+    logError("storage.download", new Error(err.error || res.statusText), {
+      status: res.status,
+      statusText: res.statusText,
+      fileName,
+    });
     throw new Error("Download failed: " + (err.error || res.statusText));
   }
 
@@ -88,6 +105,11 @@ export async function downloadFile(
   // 2. Download encrypted data directly from R2
   const downloadRes = await fetch(url);
   if (!downloadRes.ok) {
+    logError("storage.download", new Error(downloadRes.statusText), {
+      status: downloadRes.status,
+      statusText: downloadRes.statusText,
+      fileName,
+    });
     throw new Error("Failed to download file from storage: " + downloadRes.statusText);
   }
 
@@ -106,6 +128,11 @@ export async function deleteFile(_userId: string, fileName: string): Promise<voi
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: "Unknown error" }));
+    logError("storage.delete", new Error(err.error || res.statusText), {
+      status: res.status,
+      statusText: res.statusText,
+      fileName,
+    });
     throw new Error("Failed to delete file: " + (err.error || res.statusText));
   }
 }

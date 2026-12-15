@@ -9,6 +9,7 @@ import { clearDefaultViewCache } from "@/components/media/views/DefaultView";
 import { clearCollectionViewCache } from "@/components/media/views/CollectionView";
 import { resolveLogoutRedirect } from "./resolveLogoutRedirect";
 import { ROUTES } from "@/routes/paths";
+import { logError } from "@/lib/logger";
 
 function SigningOut() {
   return (
@@ -47,7 +48,7 @@ function LogoutHandler() {
             await clearDEK(userId);
           }
         } catch (error) {
-          console.error("Logout: clearDEK failed", error);
+          logError("logout.clearDEK", error);
         }
         // Step 2: clear each media cache independently, then sign out this device only.
         for (const clear of [
@@ -58,13 +59,13 @@ function LogoutHandler() {
           try {
             clear();
           } catch (error) {
-            console.error("Logout: cache clear failed", error);
+            logError("logout.clearCache", error);
           }
         }
         try {
           await coreSignOut(createBrowserClient());
         } catch (error) {
-          console.error("Logout: coreSignOut failed", error);
+          logError("logout.coreSignOut", error);
         }
       } finally {
         // Step 3: unconditional navigation — validated redirect, else login.

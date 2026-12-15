@@ -1,4 +1,5 @@
 import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
+import { logError } from "@/lib/logger";
 import {
   createLoginGuard,
   createUpstashLoginGuardStore,
@@ -46,7 +47,14 @@ export async function POST(request: Request) {
     return apiNoStoreJson({ error: INVALID_REQUEST }, { status: 400 });
   }
 
-  const ipResult = await ipLimiter().limit(clientIp(request));
+  let ipResult: Awaited<ReturnType<ReturnType<typeof ipLimiter>["limit"]>>;
+  try {
+    ipResult = await ipLimiter().limit(clientIp(request));
+  } catch (err) {
+    // Never log the email — this is a public route.
+    logError("api.auth.login-guard", err);
+    return apiNoStoreJson({ error: SERVER_ERROR }, { status: 500 });
+  }
   if (!ipResult.success) {
     return apiNoStoreJson(
       { error: TOO_MANY },
@@ -61,7 +69,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const retryAfterMs = await loginGuard.retryAfterMs(email);
+  let retryAfterMs: number;
+  try {
+    retryAfterMs = await loginGuard.retryAfterMs(email);
+  } catch (err) {
+    logError("api.auth.login-guard", err);
+    return apiNoStoreJson({ error: SERVER_ERROR }, { status: 500 });
+  }
   if (retryAfterMs > 0) {
     return apiNoStoreJson(
       { error: TOO_MANY },
@@ -75,7 +89,8 @@ export async function POST(request: Request) {
   try {
     const ticket = mintLoginTicket(email);
     return apiNoStoreJson({ ticket });
-  } catch {
+  } catch (err) {
+    logError("api.auth.login-guard", err);
     return apiNoStoreJson({ error: SERVER_ERROR }, { status: 500 });
   }
 }

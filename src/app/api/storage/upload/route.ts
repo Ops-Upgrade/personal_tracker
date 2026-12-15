@@ -5,6 +5,7 @@ import { getR2Client, R2_BUCKET } from "@/lib/r2";
 import { getAuthenticatedUserId } from "../_helpers/auth";
 import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
 import { assertSameOrigin } from "@/app/api/_helpers/sameOrigin";
+import { logError } from "@/lib/logger";
 
 /** R2 object names are always server-generated UUIDs with an .enc extension. */
 const FILE_NAME_PATTERN =
@@ -56,13 +57,27 @@ export async function POST(request: NextRequest) {
   // Unified documents/ store — the user scope comes from the session only
   const key = `documents/${userId}/${fileName}`;
 
-  const command = new PutObjectCommand({
-    Bucket: R2_BUCKET,
-    Key: key,
-    ContentType: "application/octet-stream",
-  });
+  let url: string;
+  try {
+    const command = new PutObjectCommand({
+      Bucket: R2_BUCKET,
+      Key: key,
+      ContentType: "application/octet-stream",
+    });
 
-  const url = await getSignedUrl(getR2Client(), command, { expiresIn: 300 });
+    url = await getSignedUrl(getR2Client(), command, { expiresIn: 300 });
+  } catch (err) {
+    // Opaque 500: the referenceId correlates with the server log line that
+    // carries the real detail. Never log the presigned URL or key material.
+    const referenceId = logError("api.storage.upload", err, {
+      userId,
+      fileName,
+    });
+    return apiNoStoreJson(
+      { error: "Storage request failed.", referenceId },
+      { status: 500 }
+    );
+  }
 
   return apiNoStoreJson({ url, key });
 }
