@@ -1,6 +1,7 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
 import { fetchAllPaged } from "@/api/common/fetchAllPaged";
+import { logError } from "@/lib/logger";
 import type { Education, EducationPlaintext } from "@/types/education";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
@@ -39,7 +40,8 @@ export async function fetchEducations(userId: string): Promise<Education[]> {
   let rows: EducationRow[];
   try {
     rows = await fetchAllPaged<EducationRow>(supabase, "educations", userId, SELECT_COLUMNS);
-  } catch {
+  } catch (err) {
+    logError("educations.fetchEducations", err);
     throw new Error("Failed to fetch educations.");
   }
   if (rows.length === 0) return [];
@@ -69,7 +71,10 @@ export async function createEducation(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error("Failed to create education.");
+  if (error) {
+    logError("educations.createEducation", error);
+    throw new Error("Failed to create education.");
+  }
 
   return { id: data.id, created_at: data.created_at, ...plaintext };
 }
@@ -97,7 +102,10 @@ export async function updateEducation(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error("Failed to update education.");
+  if (error) {
+    logError("educations.updateEducation", error);
+    throw new Error("Failed to update education.");
+  }
 
   return { id: data.id, created_at: data.created_at, ...plaintext };
 }
@@ -113,5 +121,8 @@ export async function deleteEducation(educationId: string): Promise<void> {
   const supabase = createClient();
   const { error } = await supabase.from("educations").delete().eq("id", educationId);
 
-  if (error) throw new Error("Failed to delete education.");
+  if (error) {
+    logError("educations.deleteEducation", error);
+    throw new Error("Failed to delete education.");
+  }
 }

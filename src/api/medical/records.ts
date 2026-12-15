@@ -3,6 +3,7 @@ import { encryptField, decryptField } from "@/lib/crypto";
 import { fetchAllPaged, fetchPaged } from "@/api/common/fetchAllPaged";
 import { putSearchDocs, deleteSearchDocs } from "@/lib/search/searchIndex";
 import { medicalRecordHaystack } from "@/lib/search/haystacks";
+import { logError } from "@/lib/logger";
 import type { MedicalRecord, MedicalPlaintext } from "@/types/medical";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
@@ -41,7 +42,8 @@ export async function fetchMedicalRecords(userId: string): Promise<MedicalRecord
   let rows: MedicalRow[];
   try {
     rows = await fetchAllPaged<MedicalRow>(supabase, "medical_records", userId, SELECT_COLUMNS);
-  } catch {
+  } catch (err) {
+    logError("records.fetchMedicalRecords", err);
     throw new Error(`Failed to fetch medical records.`);
   }
   if (rows.length === 0) return [];
@@ -66,7 +68,8 @@ export async function fetchMedicalRecordsPage(
       pageSize,
     });
     return { rows: await hydrateRecords(page.rows), hasMore: page.hasMore };
-  } catch {
+  } catch (err) {
+    logError("records.fetchMedicalRecordsPage", err);
     throw new Error(`Failed to fetch medical records.`);
   }
 }
@@ -91,7 +94,8 @@ export async function fetchMedicalRecordsByIds(
       .in("id", ids);
     if (error) throw error;
     rows = (data ?? []) as MedicalRow[];
-  } catch {
+  } catch (err) {
+    logError("records.fetchMedicalRecordsByIds", err);
     throw new Error(`Failed to fetch medical records.`);
   }
   return hydrateRecords(rows);
@@ -119,7 +123,10 @@ export async function createMedicalRecord(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to create medical record.`);
+  if (error) {
+    logError("records.createMedicalRecord", error);
+    throw new Error(`Failed to create medical record.`);
+  }
 
   const record: MedicalRecord = { id: data.id, created_at: data.created_at, ...plaintext };
   // Keep the local search index in sync (D2-3) — fire-and-forget; the
@@ -153,7 +160,10 @@ export async function updateMedicalRecord(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to update medical record.`);
+  if (error) {
+    logError("records.updateMedicalRecord", error);
+    throw new Error(`Failed to update medical record.`);
+  }
 
   const record: MedicalRecord = { id: data.id, created_at: data.created_at, ...plaintext };
   // Keep the local search index in sync (D2-3) — fire-and-forget; the
@@ -171,7 +181,10 @@ export async function deleteMedicalRecord(recordId: string): Promise<void> {
   const supabase = createClient();
   const { error } = await supabase.from("medical_records").delete().eq("id", recordId);
 
-  if (error) throw new Error(`Failed to delete medical record.`);
+  if (error) {
+    logError("records.deleteMedicalRecord", error);
+    throw new Error(`Failed to delete medical record.`);
+  }
 
   // Keep the local search index in sync (D2-3) — fire-and-forget.
   void deleteSearchDocs("records", [recordId]).catch(() => {});

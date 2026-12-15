@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { getSession } from "@/api/auth";
 import { fetchVaultEntriesBySection, deleteVaultEntry } from "@/api/vault";
+import { logError } from "@/lib/logger";
 import type { VaultSection } from "@/types/vault";
 
 /**
@@ -22,18 +23,24 @@ export function useVaultSection<T extends { id: string }>(section: VaultSection)
       const entries = await fetchVaultEntriesBySection(userId, section);
       setData(entries as unknown as T[]);
     } catch (err) {
+      logError("vaultSection.reload", err);
       setError(err instanceof Error ? err.message : `Failed to load ${section}`);
     }
   }, [userId, section]);
 
   // Resolve session on mount
   useEffect(() => {
-    getSession().then((s) => {
-      if (s?.user?.id) {
-        setUserId(s.user.id);
+    getSession()
+      .then((s) => {
+        if (s?.user?.id) {
+          setUserId(s.user.id);
+          setIsLoading(false);
+        }
+      })
+      .catch((err) => {
+        logError("vaultSection.getSession", err);
         setIsLoading(false);
-      }
-    });
+      });
   }, []);
 
   // Fetch data once userId is known
@@ -64,8 +71,13 @@ export function useVaultSection<T extends { id: string }>(section: VaultSection)
   /** Delete by id + server reload. */
   const handleDeleted = useCallback(
     async (id: string) => {
-      await deleteVaultEntry(id);
-      reload();
+      try {
+        await deleteVaultEntry(id);
+        await reload();
+      } catch (err) {
+        logError("vaultSection.delete", err);
+        throw err;
+      }
     },
     [reload]
   );

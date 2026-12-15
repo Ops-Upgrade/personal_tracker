@@ -28,6 +28,7 @@ import { InputField, SelectField, CheckboxField } from "./FormField";
 import RichTextEditor from "./RichTextEditor";
 import { Pencil } from "lucide-react";
 import { downloadFile } from "@/api/common/encryptedFileStorage";
+import { logError } from "@/lib/logger";
 import { trunc } from "@/lib/viewHelpers";
 import { getUniqueFileName } from "@/lib/viewHelpers";
 import {
@@ -313,7 +314,8 @@ function GenericDomainModalInner({
       .then((fresh) => {
         if (!cancelled) setCtx(fresh);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
+        logError("domainModal.fetchContext", err);
         // Parent pages surface data errors; the modal degrades to empty panes.
       });
     return () => {
@@ -804,6 +806,7 @@ function GenericDomainModalInner({
         try {
           await onDownloadDocument(doc);
         } catch (err) {
+          logError("domainModal.download", err);
           alert(
             err instanceof Error
               ? err.message
@@ -831,6 +834,7 @@ function GenericDomainModalInner({
           document.body.removeChild(a);
           URL.revokeObjectURL(url);
         } catch (err) {
+          logError("domainModal.downloadFile", err);
           alert(
             err instanceof Error
               ? err.message
@@ -979,11 +983,13 @@ function GenericDomainModalInner({
         config
           .fetchContext(userId)
           .then(setCtx)
-          .catch(() => {
+          .catch((err: unknown) => {
+            logError("domainModal.fetchContext", err);
             // Parent pages surface data errors; the modal keeps its current panes.
           });
       }
     } catch (err) {
+      logError("domainModal.save", err);
       setError(
         err instanceof Error ? err.message : "Failed to save.",
       );
@@ -1048,6 +1054,7 @@ function GenericDomainModalInner({
       await onDeleted?.();
       onClose();
     } catch (err) {
+      logError("domainModal.delete", err);
       setError(
         err instanceof Error ? err.message : "Failed to delete.",
       );

@@ -1,6 +1,7 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
 import { fetchAllPaged } from "@/api/common/fetchAllPaged";
+import { logError } from "@/lib/logger";
 import type { Note, NotePlaintext } from "@/types/taskmanager";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
@@ -25,7 +26,8 @@ export async function fetchNotes(userId: string): Promise<Note[]> {
   let rows: NoteRow[];
   try {
     rows = await fetchAllPaged<NoteRow>(supabase, "notes", userId, SELECT_COLUMNS);
-  } catch {
+  } catch (err) {
+    logError("notes.fetchNotes", err);
     throw new Error(`Failed to fetch notes.`);
   }
   if (rows.length === 0) return [];
@@ -61,7 +63,10 @@ export async function createNote(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to create note.`);
+  if (error) {
+    logError("notes.createNote", error);
+    throw new Error(`Failed to create note.`);
+  }
 
   return { id: data.id, created_at: data.created_at, ...plaintext };
 }
@@ -89,7 +94,10 @@ export async function updateNote(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to update note.`);
+  if (error) {
+    logError("notes.updateNote", error);
+    throw new Error(`Failed to update note.`);
+  }
 
   return { id: data.id, created_at: data.created_at, ...plaintext };
 }
@@ -101,5 +109,8 @@ export async function deleteNote(noteId: string): Promise<void> {
   const supabase = createClient();
   const { error } = await supabase.from("notes").delete().eq("id", noteId);
 
-  if (error) throw new Error(`Failed to delete note.`);
+  if (error) {
+    logError("notes.deleteNote", error);
+    throw new Error(`Failed to delete note.`);
+  }
 }

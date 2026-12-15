@@ -4,6 +4,7 @@ import { useState, useCallback } from "react";
 
 import { Shield, Lock } from "lucide-react";
 import { setVaultPin } from "@/api/vault";
+import { logError } from "@/lib/logger";
 
 interface VaultPinSetupProps {
   onComplete: () => void;
@@ -45,6 +46,8 @@ export default function VaultPinSetup({ onComplete }: VaultPinSetupProps) {
         await setVaultPin(createdPin);
         onComplete();
       } catch (err) {
+        // Never log the PIN digits — the server action's error is opaque.
+        logError("vault.pinSetup", err);
         setError(
           err instanceof Error ? err.message : "Failed to set PIN. Please try again."
         );

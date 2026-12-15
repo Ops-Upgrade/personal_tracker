@@ -1,5 +1,6 @@
 import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
 import { assertSameOrigin } from "@/app/api/_helpers/sameOrigin";
+import { logError } from "@/lib/logger";
 import {
   consumeLoginTicket,
   createGlobalMonitor,
@@ -24,6 +25,7 @@ import {
 
 const TOO_MANY = "Too many requests. Please try again later.";
 const INVALID_REQUEST = "Invalid request.";
+const SERVER_ERROR = "Something went wrong. Please try again.";
 
 const loginGuard = createLoginGuard(createUpstashLoginGuardStore());
 const globalMonitor = createGlobalMonitor(createUpstashDistinctStore());
@@ -58,38 +60,44 @@ export async function POST(request: Request) {
     return apiNoStoreJson({ error: INVALID_REQUEST }, { status: 400 });
   }
 
-  const ipResult = await ipLimiter().limit(clientIp(request));
-  if (!ipResult.success) {
-    return apiNoStoreJson(
-      { error: TOO_MANY },
-      {
-        status: 429,
-        headers: {
-          "Retry-After": String(
-            Math.max(1, Math.ceil((ipResult.reset - Date.now()) / 1000))
-          ),
-        },
-      }
-    );
-  }
-
-  const consumed = await consumeLoginTicket(ticket, ticketStore);
-  if (!consumed) {
-    return apiNoStoreJson({ error: INVALID_REQUEST }, { status: 400 });
-  }
-  const email = consumed.email;
-
-  if (outcome === "success") {
-    // Only a real sign-in can prove success: require a valid access token
-    // for the ticket's account before clearing the failure budget.
-    const claims = accessToken ? await verifyAccessToken(accessToken) : null;
-    if (claims?.email && normalizeEmail(claims.email) === email) {
-      await loginGuard.recordSuccess(email);
+  try {
+    const ipResult = await ipLimiter().limit(clientIp(request));
+    if (!ipResult.success) {
+      return apiNoStoreJson(
+        { error: TOO_MANY },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(
+              Math.max(1, Math.ceil((ipResult.reset - Date.now()) / 1000))
+            ),
+          },
+        }
+      );
     }
-    return apiNoStoreJson({ ok: true });
-  }
 
-  await loginGuard.recordFailure(email);
-  await globalMonitor.recordFailure(email);
-  return apiNoStoreJson({ ok: true });
+    const consumed = await consumeLoginTicket(ticket, ticketStore);
+    if (!consumed) {
+      return apiNoStoreJson({ error: INVALID_REQUEST }, { status: 400 });
+    }
+    const email = consumed.email;
+
+    if (outcome === "success") {
+      // Only a real sign-in can prove success: require a valid access token
+      // for the ticket's account before clearing the failure budget.
+      const claims = accessToken ? await verifyAccessToken(accessToken) : null;
+      if (claims?.email && normalizeEmail(claims.email) === email) {
+        await loginGuard.recordSuccess(email);
+      }
+      return apiNoStoreJson({ ok: true });
+    }
+
+    await loginGuard.recordFailure(email);
+    await globalMonitor.recordFailure(email);
+    return apiNoStoreJson({ ok: true });
+  } catch (err) {
+    // Uniform 500 — never log the ticket, access token, or email.
+    logError("api.auth.login-result", err, { outcome });
+    return apiNoStoreJson({ error: SERVER_ERROR }, { status: 500 });
+  }
 }

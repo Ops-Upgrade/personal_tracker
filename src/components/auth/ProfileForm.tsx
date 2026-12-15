@@ -7,6 +7,7 @@ import Button from "@/components/common/Button";
 import ImageCropperModal from "@/components/common/ImageCropperModal";
 import { profileErrorMessage } from "./profileMessages";
 import { Pencil } from "lucide-react";
+import { logError } from "@/lib/logger";
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -97,7 +98,7 @@ export default function ProfileForm({
         });
 
       if (uploadError) {
-        console.error("Avatar upload failed:", uploadError);
+        logError("auth.profile.avatarUpload", uploadError);
         throw new Error(profileErrorMessage("avatar"));
       }
 
@@ -108,7 +109,7 @@ export default function ProfileForm({
       });
 
       if (updateError) {
-        console.error("Avatar metadata update failed:", updateError);
+        logError("auth.profile.avatarMetadataUpdate", updateError);
         throw new Error(profileErrorMessage("avatar"));
       }
 
@@ -144,7 +145,7 @@ export default function ProfileForm({
       });
 
       if (updateError) {
-        console.error("Name update failed:", updateError);
+        logError("auth.profile.nameUpdate", updateError);
         throw new Error(profileErrorMessage("name"));
       }
 

@@ -1,6 +1,7 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
 import { fetchAllPaged } from "@/api/common/fetchAllPaged";
+import { logError } from "@/lib/logger";
 import type { Expense, ExpensePlaintext } from "@/types/expense";
 
 /** AAD feature id — the table name. Bound into every encrypted payload. */
@@ -39,7 +40,8 @@ export async function fetchExpenses(userId: string): Promise<Expense[]> {
   let rows: ExpenseRow[];
   try {
     rows = await fetchAllPaged<ExpenseRow>(supabase, "expenses", userId, SELECT_COLUMNS);
-  } catch {
+  } catch (err) {
+    logError("expenses.fetchExpenses", err);
     throw new Error("Failed to fetch expenses.");
   }
   if (rows.length === 0) return [];
@@ -69,7 +71,10 @@ export async function createExpense(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error("Failed to create expense.");
+  if (error) {
+    logError("expenses.createExpense", error);
+    throw new Error("Failed to create expense.");
+  }
 
   return { id: data.id, created_at: data.created_at, ...plaintext };
 }
@@ -97,7 +102,10 @@ export async function updateExpense(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error("Failed to update expense.");
+  if (error) {
+    logError("expenses.updateExpense", error);
+    throw new Error("Failed to update expense.");
+  }
 
   return { id: data.id, created_at: data.created_at, ...plaintext };
 }
@@ -113,5 +121,8 @@ export async function deleteExpense(expenseId: string): Promise<void> {
   const supabase = createClient();
   const { error } = await supabase.from("expenses").delete().eq("id", expenseId);
 
-  if (error) throw new Error("Failed to delete expense.");
+  if (error) {
+    logError("expenses.deleteExpense", error);
+    throw new Error("Failed to delete expense.");
+  }
 }

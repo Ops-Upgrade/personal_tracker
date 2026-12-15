@@ -1,6 +1,7 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
 import { fetchAllPaged } from "@/api/common/fetchAllPaged";
+import { logError } from "@/lib/logger";
 import type {
   VaultSection,
   PersonalRecord,
@@ -47,7 +48,8 @@ export async function fetchVaultEntries(
     rows = await fetchAllPaged<VaultRow>(supabase, "vault_entries", userId, SELECT_COLUMNS, {
       ascending: false,
     });
-  } catch {
+  } catch (err) {
+    logError("vaultEntries.fetchVaultEntries", err);
     throw new Error(`Failed to fetch vault entries.`);
   }
   if (rows.length === 0) return [];
@@ -76,7 +78,8 @@ export async function fetchVaultEntriesBySection(
       ascending: false,
       extraEqFilters: [["section", section]],
     });
-  } catch {
+  } catch (err) {
+    logError("vaultEntries.fetchVaultEntriesBySection", err);
     throw new Error(
       `Failed to fetch vault entries for ${section}.`
     );
@@ -117,7 +120,10 @@ export async function createVaultEntry<T extends VaultEntryPlaintextUnion>(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to create vault entry.`);
+  if (error) {
+    logError("vaultEntries.createVaultEntry", error);
+    throw new Error(`Failed to create vault entry.`);
+  }
 
   return parseVaultEntry(data, plaintext);
 }
@@ -147,7 +153,10 @@ export async function updateVaultEntry<T extends VaultEntryPlaintextUnion>(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to update vault entry.`);
+  if (error) {
+    logError("vaultEntries.updateVaultEntry", error);
+    throw new Error(`Failed to update vault entry.`);
+  }
 
   return parseVaultEntry(data, plaintext);
 }
@@ -164,5 +173,8 @@ export async function deleteVaultEntry(entryId: string): Promise<void> {
     .delete()
     .eq("id", entryId);
 
-  if (error) throw new Error(`Failed to delete vault entry.`);
+  if (error) {
+    logError("vaultEntries.deleteVaultEntry", error);
+    throw new Error(`Failed to delete vault entry.`);
+  }
 }

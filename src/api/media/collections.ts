@@ -1,6 +1,7 @@
 import { createBrowserClient as createClient } from "@ops-upgrade/auth-core";
 import { encryptField, decryptField } from "@/lib/crypto";
 import { fetchAllPaged } from "@/api/common/fetchAllPaged";
+import { logError } from "@/lib/logger";
 import type { MediaCollection, MediaCollectionPlaintext } from "@/types/media";
 import { listMedia, unlinkFromCollection } from "./media";
 
@@ -28,7 +29,8 @@ export async function listCollections(
   let rows: CollectionRow[];
   try {
     rows = await fetchAllPaged<CollectionRow>(supabase, "media_collections", userId, SELECT_COLUMNS);
-  } catch {
+  } catch (err) {
+    logError("collections.listCollections", err);
     throw new Error("Failed to fetch collections.");
   }
   if (rows.length === 0) return [];
@@ -72,7 +74,10 @@ export async function createCollection(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error("Failed to create collection.");
+  if (error) {
+    logError("collections.createCollection", error);
+    throw new Error("Failed to create collection.");
+  }
 
   return { id: data.id, created_at: data.created_at, ...plaintext };
 }
@@ -95,6 +100,7 @@ export async function updateCollection(
     .single();
 
   if (fetchErr || !current) {
+    logError("collections.updateCollection", fetchErr);
     throw new Error(
       `Failed to fetch collection for update.`
     );
@@ -112,7 +118,10 @@ export async function updateCollection(
     .select("id, created_at")
     .single();
 
-  if (error) throw new Error(`Failed to update collection.`);
+  if (error) {
+    logError("collections.updateCollection", error);
+    throw new Error(`Failed to update collection.`);
+  }
 
   return { id: data.id, created_at: data.created_at, ...merged };
 }
@@ -136,5 +145,8 @@ export async function deleteCollection(
     .delete()
     .eq("id", id);
 
-  if (error) throw new Error(`Failed to delete collection.`);
+  if (error) {
+    logError("collections.deleteCollection", error);
+    throw new Error(`Failed to delete collection.`);
+  }
 }

@@ -1,5 +1,6 @@
 import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
 import { createAdminClient } from "@/lib/supabase-admin";
+import { logError } from "@/lib/logger";
 import {
   emailLimiter,
   generateResetToken,
@@ -94,10 +95,20 @@ export async function POST(request: Request) {
   const normalizedEmail = email.toLowerCase();
 
   // --- Rate limiting ---
-  const [ipResult, emailResult] = await Promise.all([
-    ipLimiter().limit(request.headers.get("x-real-ip") ?? request.headers.get("x-forwarded-for") ?? "anonymous"),
-    recoveryDataLimiter.limit(normalizedEmail),
-  ]);
+  let ipResult: Awaited<ReturnType<ReturnType<typeof ipLimiter>["limit"]>>;
+  let emailResult: Awaited<
+    ReturnType<ReturnType<typeof emailLimiter>["limit"]>
+  >;
+  try {
+    [ipResult, emailResult] = await Promise.all([
+      ipLimiter().limit(request.headers.get("x-real-ip") ?? request.headers.get("x-forwarded-for") ?? "anonymous"),
+      recoveryDataLimiter.limit(normalizedEmail),
+    ]);
+  } catch (err) {
+    // Limiter outage: uniform generic body — never log the email.
+    logError("api.auth.recovery-data", err);
+    return apiNoStoreJson({ error: GENERIC_ERROR }, { status: 500 });
+  }
 
   if (!ipResult.success || !emailResult.success) {
     return apiNoStoreJson(
@@ -108,26 +119,39 @@ export async function POST(request: Request) {
 
   const admin = createAdminClient();
 
-  // --- Indexed lookup on user_keys by email ---
-  const { data: keyRow, error: keyError } = await admin
-    .from("user_keys")
-    .select("user_id, recovery_salt, recovery_iv, recovery_wrapped_dek")
-    .eq("email", normalizedEmail)
-    .maybeSingle();
+  try {
+    // --- Indexed lookup on user_keys by email ---
+    const { data: keyRow, error: keyError } = await admin
+      .from("user_keys")
+      .select("user_id, recovery_salt, recovery_iv, recovery_wrapped_dek")
+      .eq("email", normalizedEmail)
+      .maybeSingle();
 
-  // If query succeeded and row has recovery data, return real payload.
-  if (!keyError && keyRow?.recovery_wrapped_dek) {
-    const resetToken = generateResetToken(keyRow.user_id);
-    return apiNoStoreJson({
-      recovery_salt: keyRow.recovery_salt,
-      recovery_iv: keyRow.recovery_iv,
-      recovery_wrapped_dek: keyRow.recovery_wrapped_dek,
-      reset_token: resetToken,
-    });
+    // A lookup failure is logged but the response still falls through to the
+    // deterministic dummy data — enumeration parity holds. Never log the
+    // email or real/dummy recovery material.
+    if (keyError) {
+      logError("api.auth.recovery-data.lookup", keyError);
+    }
+
+    // If query succeeded and row has recovery data, return real payload.
+    if (!keyError && keyRow?.recovery_wrapped_dek) {
+      const resetToken = generateResetToken(keyRow.user_id);
+      return apiNoStoreJson({
+        recovery_salt: keyRow.recovery_salt,
+        recovery_iv: keyRow.recovery_iv,
+        recovery_wrapped_dek: keyRow.recovery_wrapped_dek,
+        reset_token: resetToken,
+      });
+    }
+
+    // --- Return deterministic dummy data for non-existent users (or users
+    //     without recovery keys) to prevent email enumeration. ---
+    const dummy = makeDummyRecoveryData(normalizedEmail);
+    return apiNoStoreJson(dummy);
+  } catch (err) {
+    // HKDF / token generation failure: uniform generic body.
+    logError("api.auth.recovery-data", err);
+    return apiNoStoreJson({ error: GENERIC_ERROR }, { status: 500 });
   }
-
-  // --- Return deterministic dummy data for non-existent users (or users
-  //     without recovery keys) to prevent email enumeration. ---
-  const dummy = makeDummyRecoveryData(normalizedEmail);
-  return apiNoStoreJson(dummy);
 }

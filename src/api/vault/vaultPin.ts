@@ -2,6 +2,7 @@
 
 import { createServerClient as createClient } from "@ops-upgrade/auth-core";
 import { argon2id } from "hash-wasm";
+import { logError } from "@/lib/logger";
 
 // ── Argon2id parameters for PIN hashing ──
 
@@ -117,7 +118,7 @@ export async function checkVaultPinSet(): Promise<boolean> {
 
   if (error) {
     // Server-side only: the detail is logged, never shipped to the client.
-    console.error("checkVaultPinSet failed:", error);
+    logError("vaultPin.checkVaultPinSet", error);
     throw new Error("Failed to check PIN status.");
   }
   return data?.vault_pin_hash != null;
@@ -150,7 +151,7 @@ export async function verifyVaultPin(
     .maybeSingle();
 
   if (error) {
-    console.error("verifyVaultPin failed:", error);
+    logError("vaultPin.verifyVaultPin", error);
     throw new Error("Failed to verify PIN.");
   }
   if (!keys?.vault_pin_hash) {
@@ -186,7 +187,7 @@ export async function verifyVaultPin(
       .update({ vault_locked_out: true, updated_at: now })
       .eq("user_id", userId);
     if (lockError) {
-      console.error("verifyVaultPin lockout persist failed:", lockError);
+      logError("vaultPin.verifyVaultPin.lockout", lockError);
     }
     return { success: false, lockedOut: true };
   }
@@ -206,7 +207,7 @@ export async function verifyVaultPin(
       })
       .eq("user_id", userId);
     if (resetError) {
-      console.error("verifyVaultPin counter reset failed:", resetError);
+      logError("vaultPin.verifyVaultPin.counterReset", resetError);
     }
 
     return { success: true };
@@ -226,7 +227,7 @@ export async function verifyVaultPin(
     })
     .eq("user_id", userId);
   if (incrementError) {
-    console.error("verifyVaultPin counter increment failed:", incrementError);
+    logError("vaultPin.verifyVaultPin.counterIncrement", incrementError);
   }
 
   const attemptsLeft = PIN_MAX_CUMULATIVE_FAILURES - newAttempts;
@@ -275,7 +276,7 @@ export async function setVaultPin(pin: string): Promise<void> {
     .eq("user_id", userId);
 
   if (error) {
-    console.error("setVaultPin failed:", error);
+    logError("vaultPin.setVaultPin", error);
     throw new Error("Failed to set PIN.");
   }
 }
@@ -340,7 +341,8 @@ export async function resetVaultPin(
     .eq("user_id", userId);
 
   if (error) {
-    console.error("resetVaultPin failed:", error);
+    // Never log the new PIN or the presented access token.
+    logError("vaultPin.resetVaultPin", error);
     throw new Error("Failed to reset PIN.");
   }
 }

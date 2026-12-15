@@ -7,6 +7,7 @@ import { resetVaultPin } from "@/api/vault";
 import { getSession } from "@/api/auth";
 import Button from "@/components/common/Button";
 import { InputField } from "@/components/common/FormField";
+import { logError } from "@/lib/logger";
 
 interface VaultPinResetProps {
   onBack: () => void;
@@ -73,8 +74,10 @@ export default function VaultPinReset({ onBack }: VaultPinResetProps) {
       setFreshToken(data.session.access_token);
       setPassword(""); // drop the plaintext password from state once verified
       setStep("newPin");
-    } catch {
+    } catch (err) {
       // Network / unexpected failure — opaque feedback, no raw error detail.
+      // Never log the password or the fresh access token.
+      logError("vault.pinReset.verifyPassword", err);
       setError("Could not verify your password. Please try again.");
     } finally {
       setIsSubmitting(false);
@@ -105,6 +108,8 @@ export default function VaultPinReset({ onBack }: VaultPinResetProps) {
         await resetVaultPin(pin, freshToken);
         onBack();
       } catch (err) {
+        // Never log the PIN digits or the fresh access token.
+        logError("vault.pinReset.submit", err);
         if (
           err instanceof Error &&
           err.message === "Password verification failed. PIN reset denied."

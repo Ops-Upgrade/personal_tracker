@@ -9,6 +9,7 @@ import {
   type SearchStoreName,
 } from "@/lib/search/searchIndex";
 import { fetchTableWatermark } from "@/api/common/tableWatermark";
+import { logError } from "@/lib/logger";
 
 /**
  * Index-backed search for feature list pages (D2-3).
@@ -24,7 +25,8 @@ import { fetchTableWatermark } from "@/api/common/tableWatermark";
  *   by id — search reaches rows the user never loaded.
  *
  * Queries are debounced and out-of-order results are discarded. Failures
- * fail soft (empty results + console.error) — search never breaks the page.
+ * fail soft (empty results + structured error log) — search never breaks
+ * the page.
  */
 export interface UseIndexedSearchOptions<T extends { id: string; created_at: string }> {
   /** Which search store (and feature table) to query. */
@@ -138,7 +140,7 @@ export function useIndexedSearch<T extends { id: string; created_at: string }>({
         }
       } catch (error) {
         if (cancelled || sequenceRef.current !== sequence) return;
-        console.error("Search index query failed:", error);
+        logError("search.query", error);
         commit([]);
       } finally {
         if (!cancelled && sequenceRef.current === sequence) setIsIndexing(false);

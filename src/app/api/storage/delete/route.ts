@@ -4,6 +4,7 @@ import { getR2Client, R2_BUCKET } from "@/lib/r2";
 import { getAuthenticatedUserId } from "../_helpers/auth";
 import { apiNoStoreJson } from "@/app/api/_helpers/apiNoStore";
 import { assertSameOrigin } from "@/app/api/_helpers/sameOrigin";
+import { logError } from "@/lib/logger";
 
 /** R2 object names are always server-generated UUIDs with an .enc extension. */
 const FILE_NAME_PATTERN =
@@ -56,12 +57,25 @@ export async function POST(request: NextRequest) {
   // Unified documents/ store — the user scope comes from the session only
   const key = `documents/${userId}/${fileName}`;
 
-  await getR2Client().send(
-    new DeleteObjectCommand({
-      Bucket: R2_BUCKET,
-      Key: key,
-    })
-  );
+  try {
+    await getR2Client().send(
+      new DeleteObjectCommand({
+        Bucket: R2_BUCKET,
+        Key: key,
+      })
+    );
+  } catch (err) {
+    // Opaque 500: the referenceId correlates with the server log line that
+    // carries the real detail.
+    const referenceId = logError("api.storage.delete", err, {
+      userId,
+      fileName,
+    });
+    return apiNoStoreJson(
+      { error: "Storage request failed.", referenceId },
+      { status: 500 }
+    );
+  }
 
   return apiNoStoreJson({ ok: true });
 }
