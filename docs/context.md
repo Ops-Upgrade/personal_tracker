@@ -13,26 +13,35 @@ Target deployment: Vercel with custom domain `personal.ops-upgrade.net`.
 
 ---
 
-## Stack & Versions (as of 2026-07-08)
+## Stack & Versions (as of 2026-12-11)
 
 | Tool               | Version  | Notes                                        |
 |--------------------|----------|----------------------------------------------|
-| Next.js            | 16.2.10  | App Router, `src/` directory                 |
-| React              | 19.2.3   |                                              |
+| Next.js            | 16.4.6   | App Router, `src/` directory                 |
+| React / React DOM  | 19.3.1   |                                              |
 | TypeScript         | ^5       | Strict mode                                  |
-| Tailwind CSS       | ^4       | Via `@tailwindcss/postcss`                   |
-| @supabase/ssr      | ^0.8.0   | Replaces deprecated `auth-helpers`           |
-| @supabase/supabase-js | ^2.95.3 |                                           |
-| @tiptap/react      | ^3.27.3  | Headless rich-text editor core               |
-| @tiptap/starter-kit| ^3.27.3  | Basic rich-text formatting extensions        |
-| hash-wasm          | ^4.12.0  | Argon2id WASM (~11 KB). Used only in `primitives.ts` |
+| Tailwind CSS       | ^4.3.2   | Via `@tailwindcss/postcss`                   |
+| @ops-upgrade/auth-core | 3.0.2 | Auth + defense package: `createBrowserClient` / `createServerClient` / `getSessionForRequest` / `coreSignOut`, `/defense` rate-limit + login-ticket + reset-token helpers, `/ui` (`Navbar`, `ThemeSwitcher`) |
+| @supabase/supabase-js | ^2.118.0 |                                        |
+| @tiptap/*          | ^3.32.0  | Headless rich-text editor (`react`, `core`, `pm`, `starter-kit`, `highlight`, `text-align`, `text-style`) |
+| hash-wasm          | 4.12.0   | Argon2id WASM. Used only in `primitives.ts` (exact-pinned) |
 | @wrksz/themes      | ^0.9.7   | Theme provider (light/dark/system). Fixes React 19 hydration issues present in `next-themes`. |
-| @aws-sdk/client-s3 | ^3.1085.0 | AWS S3 SDK for Cloudflare R2-compatible object storage |
-| @aws-sdk/s3-request-presigner | ^3.1079.0 | Presigned URL generation for R2 direct upload/download |
-| lucide-react       | ^1.23.0  | Icon library (Sun/Moon for theme toggle, etc.) |
-| Node.js            | 22+      | Required by Next.js 16                       |
-| clsx               | ^2.1.1   | Class name utility                           |
-| vitest             | ^4.1.10  | Test runner — `npm test` (hermetic Tier 1 unit tests); `npm run test:integration` (media Tier 2/3 against the real Supabase project as the dummy test user; gated behind gitignored `.env.test.local`, excluded from `npm test`) |
+| @aws-sdk/client-s3 | ^3.1158.0 | AWS S3 SDK for Cloudflare R2-compatible object storage |
+| @aws-sdk/s3-request-presigner | ^3.1158.0 | Presigned URL generation for R2 direct upload/download |
+| @upstash/ratelimit | ^2.0.8   | Rate limiting — used inside auth-core `/defense` (no direct `src/` imports) |
+| @upstash/redis     | ^1.38.0  | Upstash REST client — used inside auth-core `/defense` |
+| react-day-picker   | ^10.0.1  | `DatePicker` popover calendar |
+| react-easy-crop    | ^6.2.2   | Avatar/image cropping |
+| react-colorful     | ^5.8.0   | Color picker (media collections) |
+| @dnd-kit/*         | core ^6.3.1, sortable ^10.0.0, utilities ^3.2.2 | Drag-and-drop media sorting (`SortableMediaGrid`) |
+| dompurify          | 3.5.1    | Tiptap HTML sanitization (`src/lib/sanitizeHtml.ts`) |
+| date-fns           | ^4.4.0   | Date utilities |
+| lucide-react       | ^1.63.0  | Icon library |
+| clsx               | ^2.1.1   | Class name utility |
+| vitest             | ^5.0.5   | Test runner — `npm test` (hermetic Tier 1 unit tests); `npm run test:integration` (media Tier 2/3 against the real Supabase project as the dummy test user; gated behind gitignored `.env.test.local`, excluded from `npm test`) |
+| vite               | ^8.3.5   | Test bundler |
+| supabase           | 3.4.0    | Exact-pinned CLI `devDependency` for the `npm run db:*` migration workflow (no global CLI) |
+| Node.js            | >=26.12.1 | `engines.node` in `package.json`            |
 
 ---
 
@@ -40,166 +49,138 @@ Target deployment: Vercel with custom domain `personal.ops-upgrade.net`.
 
 src/
 ├── app/                        # Next.js App Router pages
-│   ├── (auth)/login/           # Public login page
-│   ├── (protected)/            # Auth-guarded pages
-│   │   ├── layout.tsx          # Session check + Navbar + CryptoProvider
+│   ├── layout.tsx              # Root layout (consumes the per-request `x-nonce` CSP nonce)
+│   ├── error.tsx               # Route-level error boundary
+│   ├── global-error.tsx        # Root error boundary
+│   ├── logout/
+│   │   ├── page.tsx            # Logout page (clearDEK → coreSignOut)
+│   │   └── resolveLogoutRedirect.ts
+│   ├── (auth)/
+│   │   ├── layout.tsx
+│   │   ├── login/              # Public login page (+ LoginLogo)
+│   │   └── forgot-password/    # Two-step recovery flow (recovery phrase → reset)
+│   ├── (protected)/
+│   │   ├── layout.tsx          # Server session check + Navbar + CryptoProvider
 │   │   ├── dashboard/          # Landing page after login
-│   │   ├── taskmanager/        # Task manager feature page
-│   │   │   ├── all/            # Generic View All page for tasks
-│   │   │   ├── completed/
-│   │   │   ├── notes/
-│   │   │   └── store/
-│   │   ├── expense/            # Expense tracker feature page
-│   │   │   ├── all/            # Generic View All page for expenses
-│   │   │   └── store/
-│   │   ├── education/          # Education manager feature page
-│   │   │   ├── all/            # Generic View All page for educations
-│   │   │   ├── completed/
-│   │   │   └── store/
-│   │   ├── medical/            # Medical records feature page
-│   │   │   ├── all/            # Generic View All page for medical records
-│   │   │   └── store/          # Medical Document Store sub-page
-│   │   ├── vault/              # Vault feature pages
-│   │   │   ├── records/        # Personal Records
-│   │   │   ├── passwords/      # Password Manager
-│   │   │   ├── banks/          # Bank Manager
-│   │   │   │   └── [bankId]/   # Generic Store Page for Bank detail
-│   │   │   └── documents/      # Document Vault store
-│   │   └── settings/
-│   │       └── change-password/ # Change password page
-│   ├── api/auth/callback/      # Supabase auth callback endpoint
-│   └── api/storage/            # R2 storage API routes (presigned URLs + delete)
-│       ├── _helpers/auth.ts    # Shared auth check for storage routes
-│       ├── upload/             # POST — presigned PUT URL
-│       ├── download/           # POST — presigned GET URL
-│       └── delete/             # POST — server-side delete
+│   │   ├── taskmanager/        # page/, completed/, notes/, all/, store/
+│   │   ├── expense/            # page/, all/, store/
+│   │   ├── education/          # page/, completed/, all/, store/
+│   │   ├── medical/            # page/, all/, store/
+│   │   ├── media/              # page/, collection/[id]/, collection/new_collection/, movie/[tmdb_id]/, tv/[tmdb_id]/ (+ tv/[tmdb_id]/episode/[season]/[episode]/)
+│   │   ├── settings/
+│   │   │   └── profile/        # Profile (avatar/name), change password, recovery-key regeneration
+│   │   └── vault/              # layout.tsx + PIN gate; records/, passwords/, banks/ (+ banks/[bankId]/), documents/
+│   ├── api/
+│   │   ├── _helpers/
+│   │   │   ├── apiNoStore.ts   # JSON responder with `Cache-Control: no-store` (D1-6)
+│   │   │   └── sameOrigin.ts   # `assertSameOrigin` origin check (D1-12)
+│   │   ├── auth/
+│   │   │   ├── callback/       # OAuth/magic-link callback (exchangeCodeForSession)
+│   │   │   ├── login-guard/    # Rate limiting + single-use login ticket (auth-core /defense)
+│   │   │   ├── login-result/   # Ticket-bound login outcome recording
+│   │   │   ├── recovery-data/  # Recovery key material + single-use reset token
+│   │   │   └── reset-password/ # Reset flow with key-material rollback (D1-4)
+│   │   ├── storage/            # R2 storage API routes (presigned URLs + delete)
+│   │   │   ├── _helpers/auth.ts  # `getAuthenticatedUserId()` via auth-core + getClaims()
+│   │   │   ├── upload/         # POST — presigned PUT (key: documents/{userId}/{uuid}.enc)
+│   │   │   ├── download/       # POST — presigned GET
+│   │   │   └── delete/         # POST — server-side DeleteObjectCommand
+│   │   └── tmdb/               # TMDB proxy routes (search/details/discover/season + _helpers/headers.ts)
 ├── api/                        # Service layer (wraps Supabase SDK calls)
 │   ├── auth/
 │   │   ├── auth.ts             # login, logout, changePassword, getSession
-│   │   ├── keys.ts             # fetchUserKeys, upsertUserKeys
+│   │   ├── keys.ts             # user_keys CRUD (incl. recovery key upsert)
 │   │   └── index.ts            # auth sub-barrel
 │   ├── common/                 # Global API utilities
 │   │   ├── documents.ts        # encrypted CRUD for global documents table
-│   │   └── documentStorage.ts  # encrypted file upload/download for documents
-│   ├── taskmanager/
-│   │   ├── tasks.ts            # encrypted CRUD for tasks table
-│   │   ├── notes.ts            # encrypted CRUD for notes table
-│   │   └── index.ts            # taskmanager sub-barrel
-│   ├── expense/
-│   │   ├── expenses.ts         # encrypted CRUD for expenses table
-│   │   ├── invoiceStorage.ts   # encrypted file upload/download for expenses bucket
-│   │   └── index.ts            # expense sub-barrel
-│   ├── education/
-│   │   ├── educations.ts       # encrypted CRUD for educations table
-│   │   └── index.ts            # education sub-barrel
-│   ├── medical/
-│   │   ├── records.ts          # encrypted CRUD for medical_records table
-│   │   └── index.ts            # medical sub-barrel
-│   ├── media/
-│   │   ├── media.ts            # encrypted CRUD for media table
-│   │   ├── collections.ts      # encrypted CRUD for media_collections table
-│   │   ├── tmdb.ts             # client wrappers for TMDB proxy routes
-│   │   └── index.ts            # media sub-barrel
+│   │   ├── encryptedFileStorage.ts # uploadFile/downloadFile/deleteFile (unified R2 documents/ prefix)
+│   │   ├── fetchAllPaged.ts    # fetchAllPaged / fetchPaged pagination (D1-1)
+│   │   └── tableWatermark.ts
+│   ├── taskmanager/            # tasks.ts, notes.ts, index.ts
+│   ├── expense/                # expenses.ts, index.ts
+│   ├── education/              # educations.ts, index.ts
+│   ├── medical/                # records.ts, index.ts
+│   ├── media/                  # media.ts, collections.ts, tmdb.ts, handlers.ts, index.ts
 │   ├── vault/
 │   │   ├── vaultPin.ts         # Server Actions: verify/set/reset vault PIN
-│   │   ├── vaultEntries.ts     # encrypted CRUD for vault_entries table
-│   │   ├── vaultDocumentStorage.ts  # encrypted file upload/download for vault docs
+│   │   ├── vaultEntries.ts     # encrypted CRUD for vault_entries
 │   │   └── index.ts            # vault sub-barrel
-│   ├── serverDate.ts           # getServerDateIST() — IST date from Supabase RPC
+│   ├── serverDate.ts           # getServerDateIST() — client-side Intl.DateTimeFormat (no RPC)
 │   └── index.ts                # Barrel export
 ├── components/                 # Reusable UI
-│   ├── auth/                   # LoginForm, ChangePasswordForm
-│   ├── layout/                 # Navbar, ThemeProvider
+│   ├── auth/                   # LoginForm, ForgotPasswordForm, ProfileForm, ChangePasswordForm, RecoveryKeySetupModal, RegenerateRecoveryKeyForm, profileMessages.ts
+│   ├── layout/                 # Navbar wrapper, ThemeProvider
 │   ├── common/                 # Shared primitives and generic pages
 │   │   ├── Button.tsx          # Variant-based button (primary/secondary/danger/ghost)
 │   │   ├── BoxContainer.tsx    # Standardized scrollable box wrapper
-│   │   ├── ThemeSwitcher.tsx   # Light/Dark/System theme toggle
-│   │   ├── MonthTile.tsx       # Month tile with current-month highlight support
+│   │   ├── DatePicker.tsx      # react-day-picker v10 popover (DD/MM/YYYY free-typing)
 │   │   ├── DocPreviewPanel.tsx # Encrypted file preview panel (PDF/image)
 │   │   ├── TileView.tsx        # Tile grid view for generic document store
 │   │   ├── ViewToggle.tsx      # Toggle between list/tile views
 │   │   ├── RichTextEditor.tsx  # Tiptap-powered global rich text area
-│   │   ├── GenericViewPage.tsx # Generic "View All" page (data + config in; year/month state, sorting, selection internal)
+│   │   ├── GenericViewPage.tsx # Generic "View All" page (pagination, virtualization, selection, sorting)
 │   │   ├── GenericDomainPage.tsx # Generic domain shell (header, layout, loading state)
 │   │   ├── GenericDomainModal.tsx # Schema-driven modal replacing all domain modals
-│   │   ├── GenericDataGrid.tsx # Data grid with auto-sizing tracks + subgrid alignment
+│   │   ├── GenericDataGrid.tsx # Data grid with auto-sizing tracks + subgrid alignment + virtual rows
 │   │   ├── columns.tsx         # Shared column factories (colPriority, colFiles, colRichtext, colDate)
+│   │   ├── modalDomainConfig.ts # Domain modal dispatch config (incl. file upload/download)
 │   │   ├── GenericMonthRow.tsx # 5-item preview row for month-grouped data
-│   │   └── store/              # Global Document Store components
-│   │       ├── GenericStorePage.tsx # Generic wrapper for document/record stores
-│   │       ├── GlobalStoreView.tsx
-│   │       └── BulkLinkModal.tsx
-│   ├── taskmanager/            # Task manager feature components + helpers
-│   │   └── TaskManagerView.tsx
-│   ├── expense/                # Expense tracker feature components
-│   │   └── ExpenseView.tsx
-│   ├── education/              # Education manager feature components
-│   │   ├── EducationView.tsx   # Main controller for education page
-│   │   ├── ActiveEducationsBox.tsx
-│   │   ├── CompletedEducationsBox.tsx
-│   │   └── helpers.ts
-│   ├── medical/                # Medical Records feature components
-│   │   └── MedicalView.tsx     # Main controller for medical records
-│   ├── vault/                  # Vault feature components
-│   │   ├── VaultProvider.tsx    # Context + state machine + grace timer
-│   │   ├── VaultLockScreen.tsx  # Numpad PIN entry
-│   │   ├── VaultPinSetup.tsx    # First-time PIN setup
-│   │   ├── VaultPinReset.tsx    # Forgot PIN → reset via password
-│   │   ├── VaultHeader.tsx      # Lock button + grace countdown
-│   │   ├── VaultHome.tsx        # 2×2 section tile grid
-│   │   ├── SecretField.tsx      # Masked value with reveal toggle + copy
-│   │   ├── records/             # Personal Records section
-│   │   ├── passwords/           # Password Manager section
-│   │   ├── banks/               # Bank Manager section
-│   │   └── documents/           # Document Vault section
-│   └── media/                  # Media Tracker feature components
-│       ├── MediaView.tsx       # Main orchestrator (tabs, data, CRUD)
-│       ├── CollectionFilterBar.tsx # Filter bar for DefaultView
-│       ├── CollectionModal.tsx # Create/rename/delete collection + color picker
-│       ├── MediaGrid.tsx       # CSS grid for media posters
-│       ├── MediaCard.tsx       # Poster, title, quick status/rating controls
-│       ├── TmdbAttribution.tsx # TMDB ToS attribution footer
-│       ├── views/
-│       │   ├── DefaultView.tsx # Tracked library (Watching/Not Watched/Watched)
-│       │   ├── CollectionView.tsx # Grid of color-coded collections
-│       │   └── DiscoverView.tsx # Untracked TMDB search/trending browser
-│       └── pages/
-│           ├── GenericMediaPage.tsx # Generic detail page for Movie/TV
-│           ├── TvSeriesPageWrapper.tsx # TV-specific wrapper for GenericMediaPage
-│           ├── EpisodePage.tsx  # Single episode details, form, comments
-│           └── CollectionDetailPage.tsx # Views all media for a collection
+│   │   └── store/              # Global Document Store components (GenericStorePage, GlobalStoreView, BulkLinkModal, storeAdapters)
+│   ├── taskmanager/            # TaskManagerView.tsx
+│   ├── expense/                # ExpenseView.tsx
+│   ├── education/              # EducationView.tsx, ActiveEducationsBox, CompletedEducationsBox, helpers.ts
+│   ├── medical/                # MedicalView.tsx
+│   ├── vault/                  # VaultProvider, VaultLockScreen, VaultPinSetup, VaultPinReset, VaultHeader, VaultHome, SecretField + records/passwords/banks/documents sections
+│   └── media/                  # MediaView, CollectionFilterBar, CollectionModal, MediaGrid, MediaCard, TmdbAttribution, views/, pages/, shared/ (SortableMediaGrid/Item — @dnd-kit)
+├── hooks/                      # Feature + shared hooks
+│   ├── useVirtualRows.ts       # Virtualized row windowing (no third-party virtualizer)
+│   ├── usePagedList.ts         # "Load more" pagination state
+│   ├── useIndexedSearch.ts     # Client-side local search over IndexedDB haystacks
+│   └── …                       # useSelection, useTableSort, useDeleteConfirm, per-feature hooks
 ├── lib/                        # Core utilities
 │   ├── crypto/                 # Client-side encryption (see below)
-│   │   ├── primitives.ts       # Web Crypto + Argon2id wrappers
+│   │   ├── primitives.ts       # Web Crypto + Argon2id + `v1|` AAD envelope packing
 │   │   ├── store.ts            # IndexedDB DEK persistence
-│   │   ├── manager.ts          # High-level orchestrator
-│   │   ├── CryptoProvider.tsx  # React context — DEK readiness gate
+│   │   ├── manager.ts          # High-level orchestrator (bootstrapCrypto, rewrapDEK, recovery phrases)
+│   │   ├── CryptoProvider.tsx  # React context — DEK readiness gate + recovery-key enforcement
 │   │   └── index.ts            # Barrel export
-│   ├── r2/                     # Cloudflare R2 client (S3-compatible)
-│   │   ├── client.ts           # S3Client singleton + R2_BUCKET constant
-│   │   └── index.ts            # Barrel export
-│   ├── supabase/               # 3 client factories: client.ts, server.ts, proxy.ts
-│   └── useLocalStorage.ts      # Generic hook: state synced with localStorage
-├── routes/                     # Centralized route paths + config
+│   ├── r2/                     # Cloudflare R2 client (S3-compatible; `R2_BUCKET` export)
+│   ├── search/                 # searchDb.ts, searchIndex.ts, haystacks.ts — IndexedDB search engine
+│   ├── tmdb/                   # fetchTmdb.ts — TMDB fetch wrapper
+│   ├── supabase-admin.ts       # createAdminClient() — service-role client (route handlers only)
+│   ├── async.ts                # Async control-flow helpers (media write batching)
+│   ├── constants.ts            # Session cookie options (NEXT_PUBLIC_COOKIE_DOMAIN / VERCEL_ENV)
+│   ├── fileConstants.ts        # MAX_FILE_SIZE / ALLOWED_TYPES for storage helpers
+│   ├── format.ts               # formatBytes / formatShortDate (only date formatter)
+│   ├── sanitizeHtml.ts         # DOMPurify wrapper (sanitizeTiptapHtml)
+│   ├── virtualRange.ts         # Pure windowing math for virtualized grids
+│   ├── viewHelpers.ts          # sort comparators, stripHtml, trunc, getUniqueFileName, groupByStatus
+│   └── …                       # useAuthBootstrap, useHashModal, useHashRouter, useLocalStorage, useQueryModal, utils, priorityColors, collectionThemes
+├── routes/                     # Centralized route paths + config (ROUTES + API_PATHS)
 ├── types/                      # Shared TypeScript types
-│   ├── education.ts            # Education + Certificate types
-│   └── ...                     # Other feature types
-└── proxy.ts                    # Next.js proxy (auth guard + session refresh)
+└── proxy.ts                    # Next.js proxy (auth guard, per-request CSP nonce, session refresh + cookie forwarding)
 ```
+
+Root-level (not under `src/`):
+
+- `supabase/migrations/` — versioned DDL/RLS/grants migrations (**source of truth for schema**; see `docs/schema.md`).
+- `scripts/prepush-check.mjs` — pre-push security gate (npm audit, Shai-Hulud cross-check, gitleaks, remote migration check).
+- `scripts/migrate-r2-to-documents.mjs` — one-off legacy R2 prefix migration (dry-run by default).
 
 **Key conventions:**
 - Components import from `@/api/` — never call Supabase directly.
 - Route paths are constants in `@/routes/paths.ts` — no hardcoded strings.
 - `proxy.ts` (not `middleware.ts`) — Next.js 16 renamed the convention.
 - Auth session refresh uses `getClaims()` (not `getUser()` or `getSession()`).
+- Supabase clients come from `@ops-upgrade/auth-core` (`createBrowserClient` / `createServerClient`) — never instantiate supabase-js or `@supabase/ssr` clients directly.
 - Env var is `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (not legacy `ANON_KEY`).
-- Database schema and RLS are documented in [`schema.md`](./schema.md).
+- Database schema and RLS are documented in [`schema.md`](./schema.md); versioned DDL lives in `supabase/migrations/` (the source of truth).
 - Crypto implementation plan and progress tracked in [`plans/PLAN-crypto.md`](./plans/PLAN-crypto.md).
 - Task Manager feature plan and progress tracked in [`plans/PLAN-taskmanager.md`](./plans/PLAN-taskmanager.md).
 - Expense Tracker feature plan and progress tracked in [`plans/PLAN-expense.md`](./plans/PLAN-expense.md).
 - Education feature plan tracked in [`plans/PLAN-education.md`](./plans/PLAN-education.md).
 - Medical Records + Global Document Store plan tracked in [`plans/PLAN-medical-records.md`](./plans/PLAN-medical-records.md).
-- Global QoL (buttons, boxcontainer, date) plan in [`plans/PLAN-qol-global.md`](./plans/PLAN-qol-global.md).
+- Global QoL (buttons, boxcontainer, date) plan in [`plans/PLAN-global_QOL.md`](./plans/PLAN-global_QOL.md).
 - **All pages must be responsive** (laptop + mobile). Use Tailwind breakpoints (`sm`, `md`, `lg`) — no fixed-width layouts.
 - UI preferences (view modes, sort state) are persisted via `useLocalStorage` hook — no server-side changes needed.
 
@@ -208,12 +189,14 @@ src/
 ## Auth Architecture
 
 - **Login only, no signup.** Users created manually in Supabase dashboard.
-- **Cookie-based sessions** via `@supabase/ssr` (not localStorage).
+- **Cookie-based sessions** via `@ops-upgrade/auth-core` (not localStorage).
 - **Persistent login** — cookies survive browser close/reopen.
 - **Multi-device** — independent refresh tokens per device.
-- **Cross-subdomain ready** — `NEXT_PUBLIC_COOKIE_DOMAIN` env var controls cookie domain. Set to `localhost` for dev, `.ops-upgrade.net` for production.
-- **Proxy** refreshes session + redirects unauthed users to `/login`.
-- **Protected layout** validates session server-side as defense-in-depth.
+- **Cross-subdomain ready** — `NEXT_PUBLIC_COOKIE_DOMAIN` controls the cookie domain: `localhost` in dev, `.ops-upgrade.net` in production (dropped on preview deployments via `NEXT_PUBLIC_VERCEL_ENV`).
+- **Proxy** runs `getSessionForRequest` (auth-core) on every request: refreshes the session, forwards refreshed session cookies onto redirects, and redirects unauthenticated users to `/login`.
+- **Protected layouts** (app root + vault) validate the session server-side as defense-in-depth.
+- **Login defense:** `/api/auth/login-guard` (rate limiting + single-use login ticket) then `/api/auth/login-result` (ticket-bound outcome recording) wrap every sign-in.
+- **Logout** (`/logout`) clears the DEK from IndexedDB and signs out this device only.
 
 ---
 
@@ -222,43 +205,56 @@ src/
 - **Envelope encryption:** each user has a Data Encryption Key (DEK) wrapped by a password-derived Key Encryption Key (KEK).
 - **KEK derivation:** Argon2id via `hash-wasm`.
 - **DEK storage:** non-extractable CryptoKey persisted in IndexedDB (`personal-tracker-keys` / `dek-store`).
-- **Supabase table:** `public.user_keys` holds salt + IV + wrapped DEK (ciphertext only — server never sees plaintext key).
-- **Login flow:** Supabase auth → `bootstrapCrypto(userId, password)` → DEK available in IndexedDB.
-- **Logout flow:** `clearDEK(userId)` → IndexedDB wiped → `signOut()`.
-- **Session persistence:** `CryptoProvider` in protected layout checks DEK on mount; redirects to `/login` if missing.
+- **Supabase table:** `public.user_keys` holds salt + IV + wrapped DEK, a second DEK wrapping protected by a recovery phrase (`recovery_*` columns), vault-PIN lockout state, and a synced email — ciphertext only, the server never sees plaintext key material.
+- **Login flow:** Supabase auth → `bootstrapCrypto(userId, password, email)` → DEK available in IndexedDB.
+- **Logout flow:** `clearDEK(userId)` → IndexedDB wiped → `coreSignOut()` (this device only).
+- **Session persistence:** `CryptoProvider` in protected layout checks DEK on mount; redirects to `/login` if missing and forces recovery-key setup on first access when none exists.
 - **Change password:** `rewrapDEK` re-wraps DEK with new KEK, then `updateUser` changes Supabase auth password, with best-effort rollback (`new -> old`) if auth update fails.
-- **Data encryption (Phase 7):** complete and in production code paths. Task and notes writes call `encryptField(userId, plaintext, feature, rowId)`, reads call `decryptField(userId, iv, data, feature, rowId)`. Field payloads use a versioned format binding feature, userId, and row id as GCM AAD (legacy rows migrate lazily on rewrite).
+- **Recovery key:** generated client-side as a recovery phrase (`generateRecoveryPhrase` → `setupRecoveryKey` → `user_keys.recovery_*`). `/forgot-password` derives the recovery KEK from the phrase and walks `/api/auth/recovery-data` (wrapped material + single-use reset token; deterministic dummy data for unknown emails) then `/api/auth/reset-password` (single-use token, new key material, admin password update with rollback of the key material on failure).
+- **Data encryption (Phase 7):** complete and in production code paths. `encryptField(userId, plaintext, feature, rowId)` / `decryptField(userId, iv, data, feature, rowId)`. Field payloads are versioned envelopes — `v1|<aad-b64>|<ciphertext-b64>` — with GCM AAD bound to `feature|userId|rowId` (blobs: `v1|<aad-b64>|` + ciphertext, AAD `documents|userId|fileName`). Legacy `v0` rows decrypt without AAD and migrate lazily on rewrite.
 
 ---
 
-## Security Headers
+## Security Headers & CSP
 
-Applied via `next.config.ts` `headers()` on all routes:
+Two layers:
+
+**Dynamic per-request nonce CSP (primary)** — built by `buildCsp()` in `src/proxy.ts`. Every request gets a fresh nonce (injected as the `x-nonce` request header, consumed by the root layout → `ThemeProvider`). Production directives: `default-src 'self'`; `script-src 'self' 'nonce-…' 'wasm-unsafe-eval' 'strict-dynamic'`; `style-src 'self' 'unsafe-inline'`; `connect-src 'self' https://*.supabase.co https://*.r2.cloudflarestorage.com`; `img-src 'self' blob: data: https://*.supabase.co https://image.tmdb.org`; `object-src 'none'`; `base-uri 'self'` (D1-11); `frame-ancestors 'none'`; `frame-src blob:`. Preview deployments add Vercel-live entries; dev relaxes `script-src`.
+
+`'wasm-unsafe-eval'` is required for `hash-wasm` Argon2id WASM. This does NOT enable JS `eval()`. Do not remove it.
+
+**Static headers** — `next.config.ts` `headers()` on all routes:
 
 | Header | Value |
 |--------|-------|
-| Content-Security-Policy | `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co https://*.r2.cloudflarestorage.com; img-src 'self' blob: data:; frame-ancestors 'none'` |
 | X-Content-Type-Options | `nosniff` |
 | X-Frame-Options | `DENY` |
 | Referrer-Policy | `strict-origin-when-cross-origin` |
 | Strict-Transport-Security | `max-age=63072000; includeSubDomains` |
 | Permissions-Policy | `camera=(), microphone=(), geolocation=()` |
 
-`'wasm-unsafe-eval'` is required for `hash-wasm` Argon2id WASM. Does not enable JS `eval()`.
+Production builds also strip `console.*` except `console.error` (`removeConsole: { exclude: ["error"] }` in `next.config.ts`).
 
 ---
 
 ## Environment Variables
 
-| Variable                              | Purpose                       | Dev value       |
-|---------------------------------------|-------------------------------|-----------------|
-| `NEXT_PUBLIC_SUPABASE_URL`            | Supabase project URL          | `https://xxx.supabase.co` |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`| Supabase publishable API key  | `sb_publishable_...` |
-| `NEXT_PUBLIC_COOKIE_DOMAIN`           | Cookie domain scope           | `localhost`     |
-| `R2_ACCOUNT_ID`                       | Cloudflare account ID (server-only) | —               |
-| `R2_ACCESS_KEY_ID`                    | R2 API token access key (server-only) | —               |
-| `R2_SECRET_ACCESS_KEY`                | R2 API token secret key (server-only) | —               |
-| `R2_BUCKET_NAME`                      | R2 bucket name (server-only, default: `personal-tracker`) | —               |
+Names and purposes only — real values live in gitignored `.env.local` / `.env.test.local` / `supabase/.env.local` and on Vercel; never commit them.
+
+| Variable                              | Purpose |
+|---------------------------------------|---------|
+| `NEXT_PUBLIC_SUPABASE_URL`            | Supabase project URL (admin client, avatar URLs, integration tests) |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`| Supabase publishable API key (NOT the legacy `ANON_KEY`) |
+| `NEXT_PUBLIC_COOKIE_DOMAIN`           | Session cookie domain (`localhost` dev, `.ops-upgrade.net` prod) |
+| `NEXT_PUBLIC_VERCEL_ENV`              | Preview detection (drops the cookie domain on previews) |
+| `SUPABASE_SECRET_KEY`                 | Service-role key for `src/lib/supabase-admin.ts` — server-only, RLS-bypassing admin client |
+| `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | Cloudflare R2 credentials for `src/lib/r2/client.ts` (server-only, required) |
+| `R2_BUCKET_NAME`                      | R2 bucket name (server-only, default `personal-tracker`) |
+| `TMDB_API_KEY`                        | Server-only TMDB API key for the `/api/tmdb/*` proxy routes |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis backing the auth-core `/defense` rate limiters |
+| `LOGIN_TICKET_SECRET`                 | Login ticket signing secret, consumed by `@ops-upgrade/auth-core` |
+| `TEST_USER_EMAIL` / `TEST_USER_PASSWORD` | Dummy integration-test user (gitignored `.env.test.local`) |
+| `VERCEL_ENV` / `NODE_ENV`             | Deployment context (CSP branches in `proxy.ts`, cookie `secure`, origin checks) |
 
 ---
 
@@ -296,12 +292,17 @@ Applied via `next.config.ts` `headers()` on all routes:
 | 2026-08-23 | Global Refactor Stage 7 Pass 4: `GenericDomainPage` upgraded to the dashboard engine — internally owns year dropdown + strict year filtering (fixes all-years gap), month bucketing with Unscheduled, priority/month/multi views, and masonry layout. `renderBody` closures banned; `GenericActiveBox` and domain active-box wrappers deleted. The 4 dashboards gutted to declarative config. |
 | 2026-08-23 | Tier 1 test suite extended to all Stage 7 layers: `viewHelpers.test.ts` (all 8 exports — sort comparators, `stripHtml`, `trunc`, `getUniqueFileName`, `groupByStatus`), `storeAdapters.test.ts` (all 9 domain keys — dispatch, capability flags, `modalInitialData` plaintext hygiene), `storage/routes.test.ts` (R2 auth guard, folder allowlist, UUID filename validation, user-scoped `{folder}/{userId}/{file}` path enforcement on upload/download/delete). `stripHtml` entity decode order fixed (`&amp;` last to prevent `&amp;lt;` double-decode). 247 tests total. No source bugs surfaced. |
 | 2026-08-23 | Tier 1 crypto test suite added covering all of `src/lib/crypto/primitives.ts` and `manager.ts`: IV uniqueness (10,000 calls, zero collisions), AES-GCM tamper detection, wrong-key rejection, encrypt/decrypt + blob round-trips, wrap/unwrap with extractable flag, `rewrapDEK` atomicity (Supabase failure leaves IndexedDB untouched; wrong old password blocked before any write). Argon2id mocked with FNV-1a stand-in (password/salt-sensitive) to correctly exercise wrong-password rejection. 285 tests total. No source bugs surfaced. |
+| 2026-12-08 | Security hardening rollout (`fix/security-cleanup`, PR #102): `@ops-upgrade/auth-core` 3.x integration (`createBrowserClient`/`createServerClient`, `getSessionForRequest`, `/defense` helpers, `/ui` components), recovery-key setup + `/forgot-password` two-step reset with reset-token rollback, `/api/auth/login-guard` + `/api/auth/login-result` ticket flow, crypto AAD binding (`v1|` envelopes) with legacy `v0` fallback parsing, cumulative vault-PIN lockout on `user_keys`, `error.tsx`/`global-error.tsx`, `.githooks/pre-push` + `scripts/prepush-check.mjs` (npm audit, Shai-Hulud compromised-package cross-check, gitleaks, remote migration check), CSP tightening (`object-src 'none'`, `base-uri 'self'`, per-request nonce), `removeConsole` keeps `console.error` in production, opaque auth/profile errors (`profileMessages.ts`), `/auth/login` redirect fix, `src/lib/supabase/` removed in favor of auth-core, public `SECURITY.md` + `/security` page removed in favor of private ops docs (`docs/security/`). |
+| 2026-12-11 | Data audit remediation (`fix/data-remediation`): Supabase migrations baseline captured (`supabase/migrations/`) + `user_id` lookup indexes (8 `idx_*_user`) + grants/RLS hardening (14 user tables `TO authenticated` with `WITH CHECK`, `anon` revoked, DML-only `authenticated`, `search_path=''` functions); `fetchAllPaged`/`fetchPaged` pagination with "Load more" (`/all` views); `Cache-Control: no-store` API helper; `assertSameOrigin` origin checks; proxy redirect cookie forwarding; unified R2 `documents/{userId}/{uuid}.enc` prefix (legacy prefixes migrated via `scripts/migrate-r2-to-documents.mjs`); virtualized grids (`useVirtualRows` + `virtualRange.ts`), concurrent media saves, client-side local search (`lib/search/` + `useIndexedSearch`); operational policy docs (`docs/security/`: key management, zero-knowledge scope, ASVS 14.3.3 deviation, backup/restore, retention & orphan-R2 sweep). |
 
 ---
 
 ## What's Not Built Yet
 
-- Cross-subdomain deployment (config-only change when ready)
+- Session management UI (global sign-out / device revocation) — designed in `docs/plans/PLAN-auth-architecture.md`, not implemented; sign-out today is device-local only.
+- Trusted Types CSP (`require-trusted-types-for 'script'`) — blocked by Tiptap's `injectCSS` innerHTML write; see the comment in `src/proxy.ts` `buildCsp()` for the exact unblock path.
+- Logout does not clear the D2-3 client search IndexedDB (`personal-tracker-search`) — known follow-up, documented in `docs/security/asvs-14.3.3-deviation.md` §5 and `docs/security/zero-knowledge-scope.md` §3.
+- Client access for the reserved `notes_*` tables (notes overhaul) — schema exists in migrations; the in-flight `notes-overhaul` branch needs a `main` re-merge before the client fetches land.
 - Argon2id `deriveKEK` timing benchmark on slowest device not formally recorded (Phase 10 item — login feels responsive in production)
 
 ---

@@ -3,6 +3,8 @@
 **Date**: 2026-07-12
 **Status**: Complete
 
+> **Historical design doc (superseded implementation details):** the shipped code differs from this plan — all features now share one unified R2 prefix `documents/{userId}/{uuid}.enc` (no per-feature folders, no `allowedFolders`), and the storage helpers live in `src/api/common/encryptedFileStorage.ts`. Current behavior is documented in `docs/context.md` / `docs/schema.md`; use this plan for design history only.
+
 ## Goal
 
 Replace the existing Supabase Storage dependency with Cloudflare R2 for all encrypted file uploads (expense invoices, education certificates). The migration must:

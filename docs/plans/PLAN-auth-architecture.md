@@ -1,5 +1,7 @@
 # Multi-Subdomain Auth & Session Architecture
 
+> **Status: partially implemented design reference.** Shared `.ops-upgrade.net` cookie sessions and the `@ops-upgrade/auth-core` integration shipped (sessions are managed by auth-core, not `@supabase/ssr` directly). The session-management UI, global sign-out, and `user_devices`/`revoke_session` pieces remain unimplemented — sign-out is device-local today. See `docs/context.md` for current behavior.
+
 This document outlines the authentication and session management architecture for the Ops-Upgrade ecosystem, spanning multiple subdomains (e.g., `personal.ops-upgrade.net`, `ops-upgrade.net`).
 
 ## 1. Core Principles
